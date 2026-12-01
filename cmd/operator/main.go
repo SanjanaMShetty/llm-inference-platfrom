@@ -25,10 +25,11 @@ func init() {
 }
 
 func main() {
-	var metricsAddr, probeAddr string
+	var metricsAddr, probeAddr, preloaderImage string
 	var leaderElect bool
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "address the metrics endpoint binds to; 0 disables it")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "address the health probe endpoint binds to; 0 disables it")
+	flag.StringVar(&preloaderImage, "preloader-image", "llm-platform-preloader:dev", "image of the model-cache preloader init container")
 	flag.BoolVar(&leaderElect, "leader-elect", false, "enable leader election so only one replica reconciles")
 	opts := zap.Options{}
 	opts.BindFlags(flag.CommandLine)
@@ -50,8 +51,9 @@ func main() {
 	}
 
 	if err := (&controller.InferenceServiceReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:         mgr.GetClient(),
+		Scheme:         mgr.GetScheme(),
+		PreloaderImage: preloaderImage,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller")
 		os.Exit(1)

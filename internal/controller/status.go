@@ -60,6 +60,7 @@ type health struct {
 type observation struct {
 	dep      *appsv1.Deployment
 	pods     []corev1.Pod
+	pvc      *corev1.PersistentVolumeClaim
 	applyErr error
 }
 
@@ -240,6 +241,19 @@ func buildStatus(old v1alpha1.InferenceServiceStatus, isvc *v1alpha1.InferenceSe
 		})
 	} else {
 		meta.RemoveStatusCondition(&st.Conditions, v1alpha1.ConditionAcceleratorApplied)
+	}
+
+	if mc := isvc.Spec.ModelCache; mc != nil {
+		ch := evaluateCache(obs.pvc, obs.pods, cachePersistent(mc), preloadEnabled(&isvc.Spec))
+		meta.SetStatusCondition(&st.Conditions, metav1.Condition{
+			Type:               v1alpha1.ConditionModelCacheReady,
+			Status:             ch.status,
+			Reason:             sanitizeReason(ch.reason),
+			Message:            truncate(ch.message),
+			ObservedGeneration: gen,
+		})
+	} else {
+		meta.RemoveStatusCondition(&st.Conditions, v1alpha1.ConditionModelCacheReady)
 	}
 	return st
 }

@@ -54,3 +54,4 @@ jobs:
       - run: go build ./...
       - run: docker build -t fakebackend:ci .
       - run: docker build -f Dockerfile.operator -t llm-platform-operator:ci .
+      - run: docker build -f Dockerfile.preloader -t llm-platform-preloader:ci .

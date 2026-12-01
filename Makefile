@@ -5,6 +5,8 @@ NAMESPACE      ?= llm-platform
 IMAGE          ?= fakebackend:dev
 OPERATOR_IMAGE ?= llm-platform-operator:dev
 KUBE_CONTEXT   := kind-$(CLUSTER_NAME)
+PRELOADER_IMAGE ?= llm-platform-preloader:dev
+MODE           ?= coldwarm
 RUNS           ?= 5
 RUN            ?= .
 
@@ -24,7 +26,8 @@ ENVTEST_ASSETS   = KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VER
 .DEFAULT_GOAL := help
 .PHONY: help deps build test test-unit test-run cover vet fmt fmt-check lint check generate manifests verify-generated \
 	run-fake image cluster load-image deploy smoke undeploy install-crds uninstall-crds run-operator \
-	operator-image operator-deploy operator-undeploy e2e measure-ready clean
+	operator-image operator-deploy operator-undeploy e2e measure-ready \
+	preloader-image preloader-load test-cache e2e-m2 measure-cache clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -37,6 +40,7 @@ build: ## Build binaries into ./bin
 	go build -o bin/fakebackend ./cmd/fakebackend
 	go build -o bin/ttftprobe ./cmd/ttftprobe
 	go build -o bin/operator ./cmd/operator
+	go build -o bin/preloader ./cmd/preloader
 
 $(CONTROLLER_GEN):
 	@mkdir -p $(LOCALBIN)
@@ -60,6 +64,9 @@ test: $(SETUP_ENVTEST) ## Run all tests, including envtest integration tests, wi
 
 test-unit: ## Run only tests that need no cluster (integration tests are skipped)
 	go test -race -count=1 ./...
+
+test-cache: ## Run the model cache tests (no cluster needed)
+	go test -race -count=1 -v ./internal/modelcache/... ./cmd/preloader/...
 
 test-run: $(SETUP_ENVTEST) ## Run matching tests verbosely: make test-run RUN=TestAdmission
 	$(ENVTEST_ASSETS) go test -count=1 -v -run '$(RUN)' ./internal/controller
@@ -123,7 +130,13 @@ run-operator: cluster install-crds ## Run the operator on this machine against t
 operator-image: ## Build the operator container image
 	docker build -f Dockerfile.operator -t $(OPERATOR_IMAGE) .
 
-operator-deploy: operator-image install-crds ## Deploy the operator into the kind cluster
+preloader-image: ## Build the model cache preloader image
+	docker build -f Dockerfile.preloader -t $(PRELOADER_IMAGE) .
+
+preloader-load: preloader-image ## Load the preloader image into the kind cluster
+	kind load docker-image $(PRELOADER_IMAGE) --name $(CLUSTER_NAME)
+
+operator-deploy: operator-image preloader-load install-crds ## Deploy the operator (and load the preloader image) into the kind cluster
 	kind load docker-image $(OPERATOR_IMAGE) --name $(CLUSTER_NAME)
 	kubectl --context $(KUBE_CONTEXT) apply -f config/manager/namespace.yaml
 	kubectl --context $(KUBE_CONTEXT) apply -f config/rbac
@@ -140,6 +153,12 @@ e2e: ## End-to-end check against the kind cluster (operator must be running)
 
 measure-ready: ## Time apply -> Ready on the kind cluster: make measure-ready RUNS=5
 	CLUSTER_NAME=$(CLUSTER_NAME) ./hack/measure-ready.sh $(RUNS)
+
+e2e-m2: ## End-to-end check of the model cache (operator must be running)
+	CLUSTER_NAME=$(CLUSTER_NAME) PRELOADER_IMAGE=$(PRELOADER_IMAGE) ./hack/e2e-m2.sh
+
+measure-cache: ## Cache measurements: make measure-cache MODE=coldwarm|throughput RUNS=3
+	CLUSTER_NAME=$(CLUSTER_NAME) ./hack/measure-cache.sh $(MODE) $(RUNS)
 
 clean: ## Delete the kind cluster and local build output
 	-kind delete cluster --name $(CLUSTER_NAME)

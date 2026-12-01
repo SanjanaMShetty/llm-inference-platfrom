@@ -1,0 +1,14 @@
+# Rejected: storageClassName and accessMode apply only to Persistent caches.
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata: {name: bad-ephemeral-class, namespace: default}
+spec:
+  model: fake-llm
+  backend: fake
+  image: fakebackend:dev
+  modelCache:
+    size: 1Gi
+    persistence: Ephemeral
+    storageClassName: standard
+    source:
+      synthetic: {size: 256Mi}

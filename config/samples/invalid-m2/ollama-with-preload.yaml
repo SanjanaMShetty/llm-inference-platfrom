@@ -1,0 +1,12 @@
+# Rejected: Ollama pulls its own models; set modelCache.preload to false.
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata: {name: bad-ollama-preload, namespace: default}
+spec:
+  model: llama3.2:1b
+  backend: Ollama
+  image: ollama/ollama:replace-with-a-pinned-tag
+  modelCache:
+    size: 5Gi
+    source:
+      synthetic: {size: 256Mi}

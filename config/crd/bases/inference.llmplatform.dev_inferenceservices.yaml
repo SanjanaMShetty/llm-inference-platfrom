@@ -23,6 +23,9 @@ spec:
     - jsonPath: .status.readyReplicas
       name: Ready
       type: integer
+    - jsonPath: .status.conditions[?(@.type=="ModelCacheReady")].reason
+      name: Cache
+      type: string
     - jsonPath: .spec.backend
       name: Backend
       type: string
@@ -149,6 +152,123 @@ spec:
                 maxLength: 256
                 minLength: 1
                 type: string
+              modelCache:
+                description: |-
+                  ModelCache stores model weights on a volume shared by all replicas, so that
+                  only the first replica downloads them. Omit it to leave weights to the model
+                  server, which then fetches them on every pod start.
+                properties:
+                  accessMode:
+                    description: |-
+                      AccessMode of a Persistent cache. Defaults to ReadWriteOnce, which works with
+                      a single-node setup such as kind. Use ReadWriteMany when replicas can land on
+                      several nodes.
+                    enum:
+                    - ReadWriteOnce
+                    - ReadWriteMany
+                    type: string
+                    x-kubernetes-validations:
+                    - message: accessMode is immutable
+                      rule: self == oldSelf
+                  persistence:
+                    default: Persistent
+                    description: Persistence selects a shared PersistentVolumeClaim
+                      or a per-pod emptyDir.
+                    enum:
+                    - Persistent
+                    - Ephemeral
+                    type: string
+                  preload:
+                    default: true
+                    description: |-
+                      Preload runs an init container that downloads and verifies the weights before
+                      the model server starts. When false, the volume is only mounted and the model
+                      server fills it itself.
+                    type: boolean
+                  preloadTimeoutSeconds:
+                    default: 1800
+                    description: |-
+                      PreloadTimeoutSeconds bounds one preload, including waiting for another pod
+                      that is already downloading. It also sizes the Deployment's progress deadline.
+                    format: int32
+                    maximum: 86400
+                    minimum: 10
+                    type: integer
+                  size:
+                    description: |-
+                      Size is the capacity of the cache volume: a whole number with a binary
+                      suffix, for example 20Gi. For an Ephemeral cache it is the emptyDir size limit.
+                    pattern: ^[1-9][0-9]*(Ki|Mi|Gi|Ti)$
+                    type: string
+                  source:
+                    description: Source says where the weights come from. Required
+                      when preload is true.
+                    properties:
+                      manifestURL:
+                        description: |-
+                          ManifestURL is an http or https URL of a JSON manifest listing each file with
+                          its size, sha256 and download URL. Version the URL when you publish new weights.
+                        maxLength: 2048
+                        pattern: ^https?://[^\s]+$
+                        type: string
+                      synthetic:
+                        description: |-
+                          Synthetic generates deterministic data with no network, optionally throttled.
+                          It is for testing and measuring the cache, not for real models.
+                        properties:
+                          files:
+                            default: 4
+                            description: Files is how many files the data is split
+                              across.
+                            format: int32
+                            maximum: 64
+                            minimum: 1
+                            type: integer
+                          rate:
+                            description: |-
+                              Rate throttles each pod's download to this many bytes per second, for example
+                              64Mi. Omit it for an unthrottled source.
+                            pattern: ^[1-9][0-9]*(Ki|Mi|Gi)$
+                            type: string
+                          size:
+                            description: Size is the total size, for example 256Mi.
+                            pattern: ^[1-9][0-9]*(Ki|Mi|Gi|Ti)$
+                            type: string
+                        required:
+                        - size
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set exactly one of manifestURL and synthetic
+                      rule: has(self.manifestURL) != has(self.synthetic)
+                  storageClassName:
+                    description: |-
+                      StorageClassName selects the storage class of a Persistent cache. Omit it to
+                      use the cluster default.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                    x-kubernetes-validations:
+                    - message: storageClassName is immutable
+                      rule: self == oldSelf
+                  verify:
+                    default: Size
+                    description: Verify is how an existing cache is checked on every
+                      pod start.
+                    enum:
+                    - Size
+                    - Checksum
+                    type: string
+                required:
+                - size
+                type: object
+                x-kubernetes-validations:
+                - message: source is required when preload is true
+                  rule: '!self.preload || has(self.source)'
+                - message: storageClassName and accessMode apply only to Persistent
+                    caches
+                  rule: self.persistence == 'Persistent' || !(has(self.storageClassName)
+                    || has(self.accessMode))
               resources:
                 description: Resources are CPU and memory hints for the model server
                   container.
@@ -190,6 +310,8 @@ spec:
             - message: Restricted data requires accelerator.deviceClassName
               rule: self.classification != 'Restricted' || (has(self.accelerator)
                 && has(self.accelerator.deviceClassName))
+            - message: Ollama pulls its own models; set modelCache.preload to false
+              rule: self.backend != 'Ollama' || !has(self.modelCache) || !self.modelCache.preload
           status:
             description: InferenceServiceStatus reports what the cluster is actually
               doing.

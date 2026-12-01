@@ -54,12 +54,16 @@ const (
 	ConditionReconciled = "Reconciled"
 	// ConditionAcceleratorApplied reports whether the accelerator configuration took effect.
 	ConditionAcceleratorApplied = "AcceleratorApplied"
+	// ConditionModelCacheReady reports the state of the model weight cache:
+	// Empty, Populating, Ready, Failed, or Provisioned (no preload).
+	ConditionModelCacheReady = "ModelCacheReady"
 )
 
 // InferenceServiceSpec is the desired state of a served model.
 //
 // +kubebuilder:validation:XValidation:rule="self.classification != 'Restricted' || self.backend == 'vLLM'",message="Restricted data requires a GPU-capable backend (vLLM); Ollama and fake are CPU-only"
 // +kubebuilder:validation:XValidation:rule="self.classification != 'Restricted' || (has(self.accelerator) && has(self.accelerator.deviceClassName))",message="Restricted data requires accelerator.deviceClassName"
+// +kubebuilder:validation:XValidation:rule="self.backend != 'Ollama' || !has(self.modelCache) || !self.modelCache.preload",message="Ollama pulls its own models; set modelCache.preload to false"
 type InferenceServiceSpec struct {
 	// Model identifies the model to serve: a Hugging Face repo id for vLLM,
 	// a model tag for Ollama, or any label for the fake backend.
@@ -110,6 +114,13 @@ type InferenceServiceSpec struct {
 	//
 	// +optional
 	Accelerator *AcceleratorSpec `json:"accelerator,omitempty"`
+
+	// ModelCache stores model weights on a volume shared by all replicas, so that
+	// only the first replica downloads them. Omit it to leave weights to the model
+	// server, which then fetches them on every pod start.
+	//
+	// +optional
+	ModelCache *ModelCacheSpec `json:"modelCache,omitempty"`
 
 	// WeightLoadTimeSeconds is how long the model server may take to load weights
 	// before it can pass its health check. It sizes the startup probe.
@@ -175,6 +186,151 @@ type AcceleratorSpec struct {
 	SharedClaimName string `json:"sharedClaimName,omitempty"`
 }
 
+// Persistence selects where the model cache lives.
+type Persistence string
+
+const (
+	// PersistencePersistent stores the cache on a PersistentVolumeClaim shared by
+	// all replicas. It survives pod restarts and is the point of the feature.
+	PersistencePersistent Persistence = "Persistent"
+	// PersistenceEphemeral stores the cache in a per-pod emptyDir, so every pod
+	// downloads the weights itself. It exists as the "no shared cache" baseline for
+	// measurements and for clusters without volume support.
+	PersistenceEphemeral Persistence = "Ephemeral"
+)
+
+// AccessMode is the access mode of a persistent cache volume.
+type AccessMode string
+
+const (
+	// AccessModeReadWriteOnce can be mounted by pods on a single node. Replicas on
+	// that node share it; replicas on other nodes cannot start.
+	AccessModeReadWriteOnce AccessMode = "ReadWriteOnce"
+	// AccessModeReadWriteMany can be mounted by pods on many nodes. It needs a
+	// storage class that supports it, such as NFS or a cloud file service.
+	AccessModeReadWriteMany AccessMode = "ReadWriteMany"
+)
+
+// VerifyMode is how thoroughly an existing cache is checked each time a pod starts.
+type VerifyMode string
+
+const (
+	// VerifySize checks that every file exists with the expected size. It is fast
+	// but cannot see flipped bytes.
+	VerifySize VerifyMode = "Size"
+	// VerifyChecksum re-hashes every file on every pod start. It catches any
+	// corruption but reads the whole model each time.
+	VerifyChecksum VerifyMode = "Checksum"
+)
+
+// ModelCacheSpec describes the weight cache.
+//
+// +kubebuilder:validation:XValidation:rule="!self.preload || has(self.source)",message="source is required when preload is true"
+// +kubebuilder:validation:XValidation:rule="self.persistence == 'Persistent' || !(has(self.storageClassName) || has(self.accessMode))",message="storageClassName and accessMode apply only to Persistent caches"
+type ModelCacheSpec struct {
+	// Size is the capacity of the cache volume: a whole number with a binary
+	// suffix, for example 20Gi. For an Ephemeral cache it is the emptyDir size limit.
+	//
+	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*(Ki|Mi|Gi|Ti)$`
+	Size string `json:"size"`
+
+	// Persistence selects a shared PersistentVolumeClaim or a per-pod emptyDir.
+	//
+	// +kubebuilder:validation:Enum=Persistent;Ephemeral
+	// +kubebuilder:default=Persistent
+	// +optional
+	Persistence Persistence `json:"persistence,omitempty"`
+
+	// StorageClassName selects the storage class of a Persistent cache. Omit it to
+	// use the cluster default.
+	//
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storageClassName is immutable"
+	// +optional
+	StorageClassName *string `json:"storageClassName,omitempty"`
+
+	// AccessMode of a Persistent cache. Defaults to ReadWriteOnce, which works with
+	// a single-node setup such as kind. Use ReadWriteMany when replicas can land on
+	// several nodes.
+	//
+	// +kubebuilder:validation:Enum=ReadWriteOnce;ReadWriteMany
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="accessMode is immutable"
+	// +optional
+	AccessMode AccessMode `json:"accessMode,omitempty"`
+
+	// Preload runs an init container that downloads and verifies the weights before
+	// the model server starts. When false, the volume is only mounted and the model
+	// server fills it itself.
+	//
+	// +kubebuilder:default=true
+	// +optional
+	Preload *bool `json:"preload,omitempty"`
+
+	// Source says where the weights come from. Required when preload is true.
+	//
+	// +optional
+	Source *ModelSource `json:"source,omitempty"`
+
+	// Verify is how an existing cache is checked on every pod start.
+	//
+	// +kubebuilder:validation:Enum=Size;Checksum
+	// +kubebuilder:default=Size
+	// +optional
+	Verify VerifyMode `json:"verify,omitempty"`
+
+	// PreloadTimeoutSeconds bounds one preload, including waiting for another pod
+	// that is already downloading. It also sizes the Deployment's progress deadline.
+	//
+	// +kubebuilder:validation:Minimum=10
+	// +kubebuilder:validation:Maximum=86400
+	// +kubebuilder:default=1800
+	// +optional
+	PreloadTimeoutSeconds int32 `json:"preloadTimeoutSeconds,omitempty"`
+}
+
+// ModelSource is where weights are fetched from. Set exactly one field.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.manifestURL) != has(self.synthetic)",message="set exactly one of manifestURL and synthetic"
+type ModelSource struct {
+	// ManifestURL is an http or https URL of a JSON manifest listing each file with
+	// its size, sha256 and download URL. Version the URL when you publish new weights.
+	//
+	// +kubebuilder:validation:Pattern=`^https?://[^\s]+$`
+	// +kubebuilder:validation:MaxLength=2048
+	// +optional
+	ManifestURL string `json:"manifestURL,omitempty"`
+
+	// Synthetic generates deterministic data with no network, optionally throttled.
+	// It is for testing and measuring the cache, not for real models.
+	//
+	// +optional
+	Synthetic *SyntheticSource `json:"synthetic,omitempty"`
+}
+
+// SyntheticSource describes generated model data.
+type SyntheticSource struct {
+	// Size is the total size, for example 256Mi.
+	//
+	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*(Ki|Mi|Gi|Ti)$`
+	Size string `json:"size"`
+
+	// Rate throttles each pod's download to this many bytes per second, for example
+	// 64Mi. Omit it for an unthrottled source.
+	//
+	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*(Ki|Mi|Gi)$`
+	// +optional
+	Rate string `json:"rate,omitempty"`
+
+	// Files is how many files the data is split across.
+	//
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=64
+	// +kubebuilder:default=4
+	// +optional
+	Files int32 `json:"files,omitempty"`
+}
+
 // InferenceServiceStatus reports what the cluster is actually doing.
 type InferenceServiceStatus struct {
 	// Phase summarizes the observed state.
@@ -215,6 +371,7 @@ type InferenceServiceStatus struct {
 // +kubebuilder:resource:shortName=llmsvc
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Ready",type=integer,JSONPath=`.status.readyReplicas`
+// +kubebuilder:printcolumn:name="Cache",type=string,JSONPath=`.status.conditions[?(@.type=="ModelCacheReady")].reason`
 // +kubebuilder:printcolumn:name="Backend",type=string,JSONPath=`.spec.backend`
 // +kubebuilder:printcolumn:name="Model",type=string,JSONPath=`.spec.model`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
@@ -234,8 +391,4 @@ type InferenceServiceList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []InferenceService `json:"items"`
-}
-
-func init() {
-	SchemeBuilder.Register(&InferenceService{}, &InferenceServiceList{})
 }

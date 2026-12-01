@@ -211,7 +211,7 @@ func managerOwnsField(mfs []metav1.ManagedFieldsEntry, manager, field string) bo
 			continue
 		}
 		var fields map[string]interface{}
-		if err := json.Unmarshal(mf.FieldsV1.Raw, &fields); err != nil {
+		if err := json.Unmarshal(mf.FieldsV1.GetRawBytes(), &fields); err != nil {
 			continue
 		}
 		if spec, ok := fields["f:spec"].(map[string]interface{}); ok {

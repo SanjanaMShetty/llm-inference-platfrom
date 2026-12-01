@@ -10,6 +10,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -25,6 +27,14 @@ import (
 	"llm-platform/api/v1alpha1"
 )
 
+func serverSideApplyPatch(obj any) (client.Patch, error) {
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	return client.RawPatch(types.ApplyPatchType, data), nil
+}
+
 const (
 	// fieldOwner applies the full desired state, minus spec.replicas.
 	fieldOwner = "llm-platform-operator"
@@ -37,12 +47,16 @@ const (
 type InferenceServiceReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// PreloaderImage is the image of the model-cache init container. Empty means
+	// the built-in default.
+	PreloaderImage string
 }
 
 // +kubebuilder:rbac:groups=inference.llmplatform.dev,resources=inferenceservices,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=inference.llmplatform.dev,resources=inferenceservices/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -61,7 +75,12 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		return ctrl.Result{}, nil
 	}
 
-	dep, applyErr := r.applyChildren(ctx, &isvc)
+	// The cache volume comes first: pods that reference it wait for it.
+	pvc, applyErr := r.reconcileModelCache(ctx, &isvc)
+	var dep *appsv1.Deployment
+	if applyErr == nil {
+		dep, applyErr = r.applyChildren(ctx, &isvc)
+	}
 	if applyErr != nil {
 		logger.Error(applyErr, "failed to apply desired state")
 	}
@@ -77,7 +96,7 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		pods = podList.Items
 	}
 
-	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, applyErr: applyErr})
+	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, pvc: pvc, applyErr: applyErr})
 	if !apiequality.Semantic.DeepEqual(isvc.Status, newStatus) {
 		isvc.Status = newStatus
 		if err := r.Status().Update(ctx, &isvc); err != nil {
@@ -92,14 +111,18 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 // applyChildren server-side-applies the Deployment and Service and returns the
 // Deployment as the API server now holds it.
 func (r *InferenceServiceReconciler) applyChildren(ctx context.Context, isvc *v1alpha1.InferenceService) (*appsv1.Deployment, error) {
-	dep, err := buildDeployment(isvc)
+	dep, err := buildDeploymentWith(isvc, buildOptions{preloaderImage: r.PreloaderImage})
 	if err != nil {
 		return nil, err
 	}
 	if err := controllerutil.SetControllerReference(isvc, dep, r.Scheme); err != nil {
 		return nil, fmt.Errorf("set owner on Deployment: %w", err)
 	}
-	if err := r.Patch(ctx, dep, client.Apply, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+	applyPatch, err := serverSideApplyPatch(dep)
+	if err != nil {
+		return nil, fmt.Errorf("marshal Deployment apply patch: %w", err)
+	}
+	if err := r.Patch(ctx, dep, applyPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
 		return nil, fmt.Errorf("apply Deployment: %w", err)
 	}
 	// dep now holds the server's version, including managedFields and status.
@@ -108,7 +131,11 @@ func (r *InferenceServiceReconciler) applyChildren(ctx context.Context, isvc *v1
 	if err := controllerutil.SetControllerReference(isvc, svc, r.Scheme); err != nil {
 		return dep, fmt.Errorf("set owner on Service: %w", err)
 	}
-	if err := r.Patch(ctx, svc, client.Apply, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+	applyPatch, err = serverSideApplyPatch(svc)
+	if err != nil {
+		return dep, fmt.Errorf("marshal Service apply patch: %w", err)
+	}
+	if err := r.Patch(ctx, svc, applyPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
 		return dep, fmt.Errorf("apply Service: %w", err)
 	}
 
@@ -125,6 +152,51 @@ func (r *InferenceServiceReconciler) applyChildren(ctx context.Context, isvc *v1
 	return dep, nil
 }
 
+// reconcileModelCache keeps the cache volume in line with the spec. It returns the
+// claim as the API server holds it, or nil when the service has no persistent cache.
+//
+// When the spec stops asking for a cache, the claim this operator created is
+// deleted. It is a cache: its contents can always be fetched again. Kubernetes
+// keeps the claim until no pod uses it, so a running server is not pulled from
+// under its pods.
+func (r *InferenceServiceReconciler) reconcileModelCache(ctx context.Context, isvc *v1alpha1.InferenceService) (*corev1.PersistentVolumeClaim, error) {
+	key := types.NamespacedName{Namespace: isvc.Namespace, Name: cacheClaimName(isvc.Name)}
+
+	mc := isvc.Spec.ModelCache
+	if mc == nil || !cachePersistent(mc) {
+		var existing corev1.PersistentVolumeClaim
+		err := r.Get(ctx, key, &existing)
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get cache claim: %w", err)
+		}
+		if metav1.IsControlledBy(&existing, isvc) && existing.DeletionTimestamp.IsZero() {
+			if err := r.Delete(ctx, &existing); client.IgnoreNotFound(err) != nil {
+				return nil, fmt.Errorf("delete cache claim: %w", err)
+			}
+		}
+		return nil, nil
+	}
+
+	pvc, err := buildModelCachePVC(isvc)
+	if err != nil {
+		return nil, err
+	}
+	if err := controllerutil.SetControllerReference(isvc, pvc, r.Scheme); err != nil {
+		return nil, fmt.Errorf("set owner on cache claim: %w", err)
+	}
+	applyPatch, err := serverSideApplyPatch(pvc)
+	if err != nil {
+		return nil, fmt.Errorf("marshal cache claim apply patch: %w", err)
+	}
+	if err := r.Patch(ctx, pvc, applyPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+		return nil, fmt.Errorf("apply cache claim: %w", err)
+	}
+	return pvc, nil
+}
+
 func (r *InferenceServiceReconciler) bootstrapReplicas(ctx context.Context, dep *appsv1.Deployment, replicas int32) error {
 	patch := &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": appsv1.SchemeGroupVersion.String(),
@@ -137,7 +209,11 @@ func (r *InferenceServiceReconciler) bootstrapReplicas(ctx context.Context, dep 
 			"replicas": int64(replicas),
 		},
 	}}
-	return r.Patch(ctx, patch, client.Apply, client.FieldOwner(fieldOwnerBootstrap), client.ForceOwnership)
+	applyPatch, err := serverSideApplyPatch(patch)
+	if err != nil {
+		return fmt.Errorf("marshal replica apply patch: %w", err)
+	}
+	return r.Patch(ctx, patch, applyPatch, client.FieldOwner(fieldOwnerBootstrap), client.ForceOwnership)
 }
 
 // replicasOwned reports whether any field manager owns spec.replicas.
@@ -147,7 +223,7 @@ func replicasOwned(dep *appsv1.Deployment) bool {
 			continue
 		}
 		var fields map[string]interface{}
-		if err := json.Unmarshal(mf.FieldsV1.Raw, &fields); err != nil {
+		if err := json.Unmarshal(mf.FieldsV1.GetRawBytes(), &fields); err != nil {
 			continue
 		}
 		spec, ok := fields["f:spec"].(map[string]interface{})
@@ -179,6 +255,7 @@ func (r *InferenceServiceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&v1alpha1.InferenceService{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
+		Owns(&corev1.PersistentVolumeClaim{}).
 		// Pods are owned by a ReplicaSet, not by us, so map them by label.
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(podToInferenceService)).
 		Complete(r)

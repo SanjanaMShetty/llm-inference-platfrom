@@ -1,0 +1,12 @@
+# Rejected: size must be a whole number with a binary suffix (Ki, Mi, Gi, Ti).
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata: {name: bad-size, namespace: default}
+spec:
+  model: fake-llm
+  backend: fake
+  image: fakebackend:dev
+  modelCache:
+    size: 1GB
+    source:
+      synthetic: {size: 256Mi}

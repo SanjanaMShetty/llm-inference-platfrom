@@ -24,6 +24,7 @@ spec:
             - --leader-elect=true
             - --metrics-bind-address=:8080
             - --health-probe-bind-address=:8081
+            - --preloader-image=llm-platform-preloader:dev
           ports:
             - name: metrics
               containerPort: 8080

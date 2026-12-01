@@ -1,0 +1,6 @@
+KUBEBUILDER_ASSETS="$(/home/sanjana/projects/llm-inference-platfrom/bin/setup-envtest use  -p path)" go test -count=1 -v -run 'TestSteadyStateWithACache' ./internal/controller
+=== RUN   TestSteadyStateWithACacheMakesNoEffectiveWrites
+    modelcache_reconcile_test.go:315: steady state with a cache, per reconcile: 3 server-side apply requests (no-ops), 0 status writes, 0 creates/updates/deletes
+--- PASS: TestSteadyStateWithACacheMakesNoEffectiveWrites (2.43s)
+PASS
+ok  	llm-platform/internal/controller	7.389s

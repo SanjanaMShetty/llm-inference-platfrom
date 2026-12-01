@@ -1,0 +1,13 @@
+# Rejected: set exactly one of manifestURL and synthetic.
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata: {name: bad-both-sources, namespace: default}
+spec:
+  model: fake-llm
+  backend: fake
+  image: fakebackend:dev
+  modelCache:
+    size: 1Gi
+    source:
+      manifestURL: https://example.com/manifest.json
+      synthetic: {size: 256Mi}

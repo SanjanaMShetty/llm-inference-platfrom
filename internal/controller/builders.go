@@ -61,6 +61,24 @@ func startupFailureThreshold(weightLoadSeconds int32) int32 {
 // never mention replicas here. The initial count is set once, by a different field
 // manager (see bootstrapReplicas), and an autoscaler owns it from then on.
 func buildDeployment(isvc *v1alpha1.InferenceService) (*appsv1.Deployment, error) {
+	return buildDeploymentWith(isvc, buildOptions{})
+}
+
+// buildOptions carry operator-level settings that are not part of the spec.
+type buildOptions struct {
+	// preloaderImage is the image of the model-cache init container.
+	preloaderImage string
+}
+
+func (o buildOptions) preloader() string {
+	if o.preloaderImage != "" {
+		return o.preloaderImage
+	}
+	return defaultPreloaderImage
+}
+
+// buildDeploymentWith is buildDeployment with operator-level options.
+func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*appsv1.Deployment, error) {
 	spec := &isvc.Spec
 	profile, err := profileFor(spec.Backend)
 	if err != nil {
@@ -113,6 +131,45 @@ func buildDeployment(isvc *v1alpha1.InferenceService) (*appsv1.Deployment, error
 		},
 	}
 
+	podSpec := corev1.PodSpec{}
+	var progressDeadline *int32
+	if mc := spec.ModelCache; mc != nil {
+		volume, err := cacheVolume(isvc)
+		if err != nil {
+			return nil, err
+		}
+		podSpec.Volumes = []corev1.Volume{volume}
+		// The preloader runs as a fixed non-root user. fsGroup lets it write the
+		// volume, and OnRootMismatch avoids a slow recursive chown of a large model
+		// directory on every pod start.
+		podSpec.SecurityContext = &corev1.PodSecurityContext{
+			FSGroup:             ptr.To(cacheUID),
+			FSGroupChangePolicy: ptr.To(corev1.FSGroupChangeOnRootMismatch),
+		}
+		// The server only reads the cache when a preloader fills it.
+		container.VolumeMounts = []corev1.VolumeMount{{
+			Name:      cacheVolumeName,
+			MountPath: cacheMountPath,
+			ReadOnly:  preloadEnabled(spec),
+		}}
+		if preloadEnabled(spec) {
+			initContainer, err := preloaderContainer(isvc, opts.preloader())
+			if err != nil {
+				return nil, err
+			}
+			podSpec.InitContainers = []corev1.Container{initContainer}
+			// A long preload must not trip the Deployment's default 10 minute
+			// progress deadline and be reported as a failed rollout.
+			weights := spec.WeightLoadTimeSeconds
+			if weights < 1 {
+				weights = defaultWeightLoadSeconds
+			}
+			deadline := preloadTimeout(mc) + weights + progressSlackSeconds
+			progressDeadline = &deadline
+		}
+	}
+	podSpec.Containers = []corev1.Container{container}
+
 	labels := objectLabels(isvc)
 	return &appsv1.Deployment{
 		TypeMeta: metav1.TypeMeta{APIVersion: appsv1.SchemeGroupVersion.String(), Kind: "Deployment"},
@@ -122,10 +179,11 @@ func buildDeployment(isvc *v1alpha1.InferenceService) (*appsv1.Deployment, error
 			Labels:    labels,
 		},
 		Spec: appsv1.DeploymentSpec{
-			Selector: &metav1.LabelSelector{MatchLabels: selectorLabels(isvc.Name)},
+			Selector:                &metav1.LabelSelector{MatchLabels: selectorLabels(isvc.Name)},
+			ProgressDeadlineSeconds: progressDeadline,
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
-				Spec:       corev1.PodSpec{Containers: []corev1.Container{container}},
+				Spec:       podSpec,
 			},
 		},
 	}, nil

@@ -1,0 +1,24 @@
+# A fake-backend service with a shared model cache. The synthetic source generates
+# 256 MiB of deterministic data, throttled to 64 MiB/s, so the first pod's download
+# takes about four seconds and later pods find the cache warm.
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata:
+  name: demo-cached
+  namespace: default
+spec:
+  model: fake-llm-cached
+  backend: fake
+  image: fakebackend:dev
+  weightLoadTimeSeconds: 30
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 4
+  modelCache:
+    size: 1Gi
+    verify: Size
+    source:
+      synthetic:
+        size: 256Mi
+        rate: 64Mi
+        files: 4

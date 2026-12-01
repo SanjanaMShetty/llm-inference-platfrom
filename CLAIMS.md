@@ -10,6 +10,13 @@ the experiment that backs it. Delete claims you cannot back. Status is one of:
 | C-002 | A client disconnect releases the backend slot and is counted | `internal/fakebackend` tests + `experiments/m0-fakebackend-validation` | measured | |
 | C-003 | The waiting gauge rises when concurrency exceeds the configured limit | `experiments/m0-fakebackend-validation` | measured | |
 
+| C-201 | After the first replica populates the cache, later replicas fetch zero bytes | experiments/m2-model-cache | measured | raw/coldwarm.csv, raw/e2e.txt |
+| C-202 | Three replicas starting together on an empty cache produce exactly one downloader | experiments/m2-model-cache | measured | raw/e2e.txt |
+| C-203 | A truncated file is repaired by fetching only that file; a flipped byte is caught by Checksum but not Size mode | experiments/m2-model-cache | measured | raw/e2e.txt |
+| C-204 | A warm start needs no network access to the origin | experiments/m2-model-cache | measured | raw/unit-tests.txt |
+| C-205 | Scaling from one to three replicas with a shared cache is 2.53x faster at 512 MiB and 6.38x at 2 GiB than ephemeral downloads | experiments/m2-model-cache | measured | raw/coldwarm.csv |
+| C-206 | The cache condition reports Empty, Populating, Ready and Failed from the newest pod's preloader | experiments/m2-model-cache | measured | raw/full-tests.txt, raw/e2e.txt |
+
 ## Rules
 
 1. Write the claim first, then design the experiment.

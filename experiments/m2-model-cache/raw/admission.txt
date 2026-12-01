@@ -1,0 +1,53 @@
+KUBEBUILDER_ASSETS="$(/home/sanjana/projects/llm-inference-platfrom/bin/setup-envtest use  -p path)" go test -count=1 -v -run 'TestModelCacheAdmission' ./internal/controller
+=== RUN   TestModelCacheAdmission
+=== RUN   TestModelCacheAdmission/valid_synthetic_cache
+=== RUN   TestModelCacheAdmission/valid_manifest_cache
+=== RUN   TestModelCacheAdmission/valid_cache_without_preload_needs_no_source
+=== RUN   TestModelCacheAdmission/valid_ephemeral_cache
+=== RUN   TestModelCacheAdmission/valid_shared_class_with_ReadWriteMany
+=== RUN   TestModelCacheAdmission/valid_Ollama_with_preload_off
+=== RUN   TestModelCacheAdmission/cel_preload_without_a_source
+=== RUN   TestModelCacheAdmission/cel_preload_true_spelled_out,_no_source
+=== RUN   TestModelCacheAdmission/cel_source_with_both_origins
+=== RUN   TestModelCacheAdmission/cel_source_with_no_origin
+=== RUN   TestModelCacheAdmission/cel_ephemeral_with_a_storage_class
+=== RUN   TestModelCacheAdmission/cel_ephemeral_with_an_access_mode
+=== RUN   TestModelCacheAdmission/cel_Ollama_with_the_default_preload
+=== RUN   TestModelCacheAdmission/schema_missing_size
+=== RUN   TestModelCacheAdmission/schema_zero_size
+=== RUN   TestModelCacheAdmission/schema_decimal-suffix_size
+=== RUN   TestModelCacheAdmission/schema_unknown_persistence
+=== RUN   TestModelCacheAdmission/schema_unknown_verify_mode
+=== RUN   TestModelCacheAdmission/schema_unknown_access_mode
+=== RUN   TestModelCacheAdmission/schema_non-http_manifest_url
+=== RUN   TestModelCacheAdmission/schema_zero_synthetic_rate
+=== RUN   TestModelCacheAdmission/schema_zero_synthetic_files
+=== RUN   TestModelCacheAdmission/schema_preload_timeout_too_small
+=== NAME  TestModelCacheAdmission
+    validation_modelcache_test.go:100: model cache admission summary: 7 CEL negative cases covering 4 of the 6 new CEL rules (the 2 immutability rules are covered by TestStorageClassAndAccessModeAreImmutable), 10 schema negative cases (operator not running)
+--- PASS: TestModelCacheAdmission (2.07s)
+    --- PASS: TestModelCacheAdmission/valid_synthetic_cache (2.02s)
+    --- PASS: TestModelCacheAdmission/valid_manifest_cache (0.00s)
+    --- PASS: TestModelCacheAdmission/valid_cache_without_preload_needs_no_source (0.00s)
+    --- PASS: TestModelCacheAdmission/valid_ephemeral_cache (0.00s)
+    --- PASS: TestModelCacheAdmission/valid_shared_class_with_ReadWriteMany (0.00s)
+    --- PASS: TestModelCacheAdmission/valid_Ollama_with_preload_off (0.00s)
+    --- PASS: TestModelCacheAdmission/cel_preload_without_a_source (0.00s)
+    --- PASS: TestModelCacheAdmission/cel_preload_true_spelled_out,_no_source (0.00s)
+    --- PASS: TestModelCacheAdmission/cel_source_with_both_origins (0.00s)
+    --- PASS: TestModelCacheAdmission/cel_source_with_no_origin (0.00s)
+    --- PASS: TestModelCacheAdmission/cel_ephemeral_with_a_storage_class (0.00s)
+    --- PASS: TestModelCacheAdmission/cel_ephemeral_with_an_access_mode (0.00s)
+    --- PASS: TestModelCacheAdmission/cel_Ollama_with_the_default_preload (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_missing_size (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_zero_size (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_decimal-suffix_size (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_unknown_persistence (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_unknown_verify_mode (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_unknown_access_mode (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_non-http_manifest_url (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_zero_synthetic_rate (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_zero_synthetic_files (0.00s)
+    --- PASS: TestModelCacheAdmission/schema_preload_timeout_too_small (0.00s)
+PASS
+ok  	llm-platform/internal/controller	6.639s
