@@ -1,0 +1,7 @@
+KUBEBUILDER_ASSETS="$(/home/sanjana/projects/llm-inference-platfrom/bin/setup-envtest use  -p path)" go test -race -count=1 -coverprofile=cover.out ./api/... ./internal/...
+	llm-platform/api/v1alpha1		coverage: 0.0% of statements
+ok  	llm-platform/internal/controller	17.298s	coverage: 93.5% of statements
+ok  	llm-platform/internal/fakebackend	2.220s	coverage: 85.9% of statements
+ok  	llm-platform/internal/modelcache	6.425s	coverage: 86.3% of statements
+go tool cover -func=cover.out | tail -n 1
+total:									(statements)		79.4%

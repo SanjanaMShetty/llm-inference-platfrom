@@ -1,0 +1,129 @@
+go test -race -count=1 -v ./internal/modelcache/... ./cmd/preloader/...
+=== RUN   TestColdThenWarm
+--- PASS: TestColdThenWarm (0.04s)
+=== RUN   TestWarmStartNeedsNoNetwork
+--- PASS: TestWarmStartNeedsNoNetwork (0.04s)
+=== RUN   TestChecksumModeRehashesEverything
+--- PASS: TestChecksumModeRehashesEverything (0.04s)
+=== RUN   TestTruncationIsRepairedInSizeMode
+--- PASS: TestTruncationIsRepairedInSizeMode (0.06s)
+=== RUN   TestFlippedByteNeedsChecksumMode
+--- PASS: TestFlippedByteNeedsChecksumMode (0.06s)
+=== RUN   TestMissingFileIsRepaired
+--- PASS: TestMissingFileIsRepaired (0.05s)
+=== RUN   TestChangedSourceRepopulates
+--- PASS: TestChangedSourceRepopulates (0.08s)
+=== RUN   TestConcurrentReplicasDownloadOnce
+--- PASS: TestConcurrentReplicasDownloadOnce (0.28s)
+=== RUN   TestStaleLockFromACrashedReplicaIsTakenOver
+--- PASS: TestStaleLockFromACrashedReplicaIsTakenOver (0.31s)
+=== RUN   TestBadChecksumFromTheOriginIsRejected
+--- PASS: TestBadChecksumFromTheOriginIsRejected (0.03s)
+=== RUN   TestTransientFailuresAreRetried
+--- PASS: TestTransientFailuresAreRetried (0.05s)
+=== RUN   TestPermanentFailureReportsTheError
+--- PASS: TestPermanentFailureReportsTheError (0.02s)
+=== RUN   TestLeftoverPartFilesAreCleanedUp
+--- PASS: TestLeftoverPartFilesAreCleanedUp (0.04s)
+=== RUN   TestCancellationLeavesNoMarkerAndReleasesTheLock
+--- PASS: TestCancellationLeavesNoMarkerAndReleasesTheLock (0.20s)
+=== RUN   TestVerifyMarkerAndCorruptHelpers
+--- PASS: TestVerifyMarkerAndCorruptHelpers (0.04s)
+=== RUN   TestInvalidSlugAndRoot
+--- PASS: TestInvalidSlugAndRoot (0.00s)
+=== RUN   TestParseVerifyMode
+--- PASS: TestParseVerifyMode (0.00s)
+=== RUN   TestAcquireAndRelease
+--- PASS: TestAcquireAndRelease (0.00s)
+=== RUN   TestSecondAcquirerWaitsForRelease
+--- PASS: TestSecondAcquirerWaitsForRelease (0.16s)
+=== RUN   TestHeartbeatKeepsALongHeldLockFromBeingTaken
+--- PASS: TestHeartbeatKeepsALongHeldLockFromBeingTaken (1.50s)
+=== RUN   TestStaleLockIsTakenOver
+--- PASS: TestStaleLockIsTakenOver (0.31s)
+=== RUN   TestAcquireHonoursCancellation
+--- PASS: TestAcquireHonoursCancellation (0.10s)
+=== RUN   TestAbortStopsWaiting
+--- PASS: TestAbortStopsWaiting (0.02s)
+=== RUN   TestAbortIsNotConsultedWhenTheLockIsFree
+--- PASS: TestAbortIsNotConsultedWhenTheLockIsFree (0.00s)
+=== RUN   TestManifestValidate
+=== RUN   TestManifestValidate/valid
+=== RUN   TestManifestValidate/nil
+=== RUN   TestManifestValidate/empty
+=== RUN   TestManifestValidate/empty_path
+=== RUN   TestManifestValidate/absolute_path
+=== RUN   TestManifestValidate/parent_escape
+=== RUN   TestManifestValidate/nested_parent_escape
+=== RUN   TestManifestValidate/dot_segment
+=== RUN   TestManifestValidate/double_slash
+=== RUN   TestManifestValidate/trailing_slash
+=== RUN   TestManifestValidate/backslash
+=== RUN   TestManifestValidate/duplicate
+=== RUN   TestManifestValidate/negative_size
+=== RUN   TestManifestValidate/short_digest
+=== RUN   TestManifestValidate/uppercase_digest
+--- PASS: TestManifestValidate (0.00s)
+    --- PASS: TestManifestValidate/valid (0.00s)
+    --- PASS: TestManifestValidate/nil (0.00s)
+    --- PASS: TestManifestValidate/empty (0.00s)
+    --- PASS: TestManifestValidate/empty_path (0.00s)
+    --- PASS: TestManifestValidate/absolute_path (0.00s)
+    --- PASS: TestManifestValidate/parent_escape (0.00s)
+    --- PASS: TestManifestValidate/nested_parent_escape (0.00s)
+    --- PASS: TestManifestValidate/dot_segment (0.00s)
+    --- PASS: TestManifestValidate/double_slash (0.00s)
+    --- PASS: TestManifestValidate/trailing_slash (0.00s)
+    --- PASS: TestManifestValidate/backslash (0.00s)
+    --- PASS: TestManifestValidate/duplicate (0.00s)
+    --- PASS: TestManifestValidate/negative_size (0.00s)
+    --- PASS: TestManifestValidate/short_digest (0.00s)
+    --- PASS: TestManifestValidate/uppercase_digest (0.00s)
+=== RUN   TestManifestDigestIgnoresOrderAndURLs
+--- PASS: TestManifestDigestIgnoresOrderAndURLs (0.00s)
+=== RUN   TestManifestTotalBytes
+--- PASS: TestManifestTotalBytes (0.00s)
+=== RUN   TestNewSyntheticValidation
+--- PASS: TestNewSyntheticValidation (0.00s)
+=== RUN   TestSyntheticManifestMatchesItsData
+--- PASS: TestSyntheticManifestMatchesItsData (0.04s)
+=== RUN   TestSyntheticContentDoesNotDependOnReadSize
+--- PASS: TestSyntheticContentDoesNotDependOnReadSize (0.06s)
+=== RUN   TestSyntheticSeedsDiffer
+--- PASS: TestSyntheticSeedsDiffer (0.00s)
+=== RUN   TestSyntheticFingerprintIgnoresRate
+--- PASS: TestSyntheticFingerprintIgnoresRate (0.00s)
+=== RUN   TestSyntheticThrottlesDownloads
+--- PASS: TestSyntheticThrottlesDownloads (0.26s)
+=== RUN   TestSyntheticThrottleStopsOnCancel
+--- PASS: TestSyntheticThrottleStopsOnCancel (0.24s)
+=== RUN   TestSyntheticOpenUnknownFile
+--- PASS: TestSyntheticOpenUnknownFile (0.00s)
+=== RUN   TestHTTPSourceResolvesRelativeURLsAndNormalizesDigests
+--- PASS: TestHTTPSourceResolvesRelativeURLsAndNormalizesDigests (0.02s)
+=== RUN   TestHTTPSourceErrors
+--- PASS: TestHTTPSourceErrors (0.00s)
+PASS
+ok  	llm-platform/internal/modelcache	5.084s
+=== RUN   TestFetchVerifyCorruptRepairCycle
+--- PASS: TestFetchVerifyCorruptRepairCycle (0.04s)
+=== RUN   TestUsageErrors
+=== RUN   TestUsageErrors/no_command
+=== RUN   TestUsageErrors/unknown_command
+=== RUN   TestUsageErrors/fetch_without_a_source
+=== RUN   TestUsageErrors/fetch_with_two_sources
+=== RUN   TestUsageErrors/fetch_with_a_bad_verify_mode
+=== RUN   TestUsageErrors/fetch_with_more_files_than_bytes
+=== RUN   TestUsageErrors/help
+--- PASS: TestUsageErrors (0.00s)
+    --- PASS: TestUsageErrors/no_command (0.00s)
+    --- PASS: TestUsageErrors/unknown_command (0.00s)
+    --- PASS: TestUsageErrors/fetch_without_a_source (0.00s)
+    --- PASS: TestUsageErrors/fetch_with_two_sources (0.00s)
+    --- PASS: TestUsageErrors/fetch_with_a_bad_verify_mode (0.00s)
+    --- PASS: TestUsageErrors/fetch_with_more_files_than_bytes (0.00s)
+    --- PASS: TestUsageErrors/help (0.00s)
+=== RUN   TestFetchFailsOnBadSlug
+--- PASS: TestFetchFailsOnBadSlug (0.00s)
+PASS
+ok  	llm-platform/cmd/preloader	1.060s

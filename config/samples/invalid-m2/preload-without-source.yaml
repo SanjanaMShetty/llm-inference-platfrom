@@ -1,0 +1,10 @@
+# Rejected: source is required when preload is true (the default).
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata: {name: bad-no-source, namespace: default}
+spec:
+  model: fake-llm
+  backend: fake
+  image: fakebackend:dev
+  modelCache:
+    size: 1Gi

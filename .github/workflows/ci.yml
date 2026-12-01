@@ -29,10 +29,28 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test -race -count=1 ./...
+      - run: make vet
+      - run: make test
 
-  build:
+  generated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: make verify-generated
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/setup-helm@v5.0.1
+        with:
+          version: v4.3.1
+      - run: make chart-lint
+
+  build-and-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -41,3 +59,59 @@ jobs:
           go-version-file: go.mod
       - run: go build ./...
       - run: docker build -t fakebackend:ci .
+      - run: docker build -f Dockerfile.operator -t llm-platform-operator:ci .
+      - run: docker build -f Dockerfile.preloader -t llm-platform-preloader:ci .
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: fakebackend:ci
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: llm-platform-operator:ci
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: llm-platform-preloader:ci
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+
+  kind-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v5.0.1
+        with:
+          version: v4.3.1
+      - name: Install kind
+        run: go install sigs.k8s.io/kind@v0.33.0
+      - run: make m3-e2e CLUSTER_NAME=llm-platform-ci
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.3
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.64.0
+      - run: terraform -chdir=infra/terraform fmt -check -recursive
+      - run: terraform -chdir=infra/terraform init -backend=false
+      - run: terraform -chdir=infra/terraform validate
+      - run: tflint --chdir=infra/terraform
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH

@@ -1,0 +1,40 @@
+CLUSTER_NAME=llm-platform ./hack/measure-cache.sh throughput 5
+size,run,mode,metric,value
+-,1,persistent,populate_MiB_per_s,442.7
+-,1,persistent,download_ms,2313
+-,1,persistent,manifest_ms,1221
+-,1,ephemeral,populate_MiB_per_s,348.8
+-,1,ephemeral,download_ms,2936
+-,1,ephemeral,manifest_ms,1294
+-,2,persistent,populate_MiB_per_s,315.2
+-,2,persistent,download_ms,3249
+-,2,persistent,manifest_ms,1780
+-,2,ephemeral,populate_MiB_per_s,277.0
+-,2,ephemeral,download_ms,3697
+-,2,ephemeral,manifest_ms,1404
+-,3,persistent,populate_MiB_per_s,334.2
+-,3,persistent,download_ms,3064
+-,3,persistent,manifest_ms,1373
+-,3,ephemeral,populate_MiB_per_s,452.1
+-,3,ephemeral,download_ms,2265
+-,3,ephemeral,manifest_ms,1347
+-,4,persistent,populate_MiB_per_s,364.8
+-,4,persistent,download_ms,2807
+-,4,persistent,manifest_ms,1351
+-,4,ephemeral,populate_MiB_per_s,241.3
+-,4,ephemeral,download_ms,4243
+-,4,ephemeral,manifest_ms,1319
+-,5,persistent,populate_MiB_per_s,233.3
+-,5,persistent,download_ms,4389
+-,5,persistent,manifest_ms,1506
+-,5,ephemeral,populate_MiB_per_s,399.2
+-,5,ephemeral,download_ms,2565
+-,5,ephemeral,manifest_ms,1584
+
+summary (seconds for *_s and *_ready_s, milliseconds for *_ms, MiB/s for populate):
+-        ephemeral              download_ms              n=5 median=2936.00 min=2265.00 max=4243.00
+-        ephemeral              manifest_ms              n=5 median=1347.00 min=1294.00 max=1584.00
+-        ephemeral              populate_MiB_per_s       n=5 median=348.80 min=241.30 max=452.10
+-        persistent             download_ms              n=5 median=3064.00 min=2313.00 max=4389.00
+-        persistent             manifest_ms              n=5 median=1373.00 min=1221.00 max=1780.00
+-        persistent             populate_MiB_per_s       n=5 median=334.20 min=233.30 max=442.70

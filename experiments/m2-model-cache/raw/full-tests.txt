@@ -1,0 +1,9 @@
+KUBEBUILDER_ASSETS="$(/home/sanjana/projects/llm-inference-platfrom/bin/setup-envtest use  -p path)" go test -race -count=1 ./...
+?   	llm-platform/api/v1alpha1	[no test files]
+?   	llm-platform/cmd/fakebackend	[no test files]
+?   	llm-platform/cmd/operator	[no test files]
+ok  	llm-platform/cmd/preloader	1.083s
+?   	llm-platform/cmd/ttftprobe	[no test files]
+ok  	llm-platform/internal/controller	19.258s
+ok  	llm-platform/internal/fakebackend	2.199s
+ok  	llm-platform/internal/modelcache	5.384s

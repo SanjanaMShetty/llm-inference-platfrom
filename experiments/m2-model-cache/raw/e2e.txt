@@ -1,0 +1,40 @@
+CLUSTER_NAME=llm-platform PRELOADER_IMAGE=llm-platform-preloader:dev ./hack/e2e-m2.sh
+info default storage class: standard
+== admission (server-side dry run; the operator is not involved)
+ok   rejected bad-size.yaml: The InferenceService "bad-size" is invalid: spec.modelCache.size: Invalid value: "1GB": spec.modelCache.size in body should match '^[1-9][0-9]*(Ki|Mi|Gi|Ti)$'
+ok   rejected ephemeral-with-storage-class.yaml: The InferenceService "bad-ephemeral-class" is invalid: spec.modelCache: Invalid value: storageClassName and accessMode apply only to Persistent caches
+ok   rejected ollama-with-preload.yaml: The InferenceService "bad-ollama-preload" is invalid: spec: Invalid value: Ollama pulls its own models; set modelCache.preload to false
+ok   rejected preload-without-source.yaml: The InferenceService "bad-no-source" is invalid: spec.modelCache: Invalid value: source is required when preload is true
+ok   rejected source-with-both.yaml: The InferenceService "bad-both-sources" is invalid: spec.modelCache.source: Invalid value: set exactly one of manifestURL and synthetic
+ok   accepted inferenceservice_cached.yaml
+== cold start: the first pod downloads, the condition walks Empty -> Populating -> Ready
+     cache states observed: Empty Populating Ready
+ok   first pod downloaded 268435456 bytes in 4152 ms (total preload 4444 ms)
+== warm scale-out: new replicas download nothing
+ok   3 replicas, one download: 268435456 bytes in total
+== concurrent cold start: three replicas race for an empty cache
+     race-555f6d7c47-bkhh8: waited (lock wait 5014 ms)
+     race-555f6d7c47-qmrqw: downloaded (lock wait 6 ms)
+     race-555f6d7c47-wsbhb: waited (lock wait 5008 ms)
+ok   exactly one pod downloaded; the others waited for it
+== truncated file: Size mode detects it and re-downloads only that file
+       {"time":"2026-12-01T05:21:24.877823297Z","level":"INFO","msg":"corrupted","file":"model-00001-of-00004.safetensors","mode":"truncate"}
+       {"time":"2026-12-01T05:21:28.888035205Z","level":"ERROR","msg":"verify failed","error":"model-00001-of-00004.safetensors: size is 67108863, expected 67108864"}
+ok   verification fails on the truncated cache
+       {"time":"2026-12-01T05:21:42.108857697Z","level":"INFO","msg":"verify ok","bytesVerified":268435456,"totalBytes":268435456,"verify":"checksum"}
+ok   repaired by cold-7d9c6ddb5b-pq8cw: 67108864 bytes (one file of four), cache verified
+== flipped byte: invisible to Size mode, caught by Checksum mode
+ok   after switching to Checksum every warm start re-hashed 268435456 bytes (see durationMs in the logs)
+       {"time":"2026-12-01T05:22:05.96974333Z","level":"INFO","msg":"corrupted","file":"model-00001-of-00004.safetensors","mode":"flip"}
+       {"time":"2026-12-01T05:22:10.39983179Z","level":"INFO","msg":"verify ok","bytesVerified":0,"totalBytes":268435456,"verify":"size"}
+       {"time":"2026-12-01T05:22:15.050547069Z","level":"ERROR","msg":"verify failed","error":"model-00001-of-00004.safetensors: checksum mismatch"}
+ok   a flipped byte passes Size verification and fails Checksum verification
+       {"time":"2026-12-01T05:22:28.565228901Z","level":"INFO","msg":"verify ok","bytesVerified":268435456,"totalBytes":268435456,"verify":"checksum"}
+ok   Checksum mode repaired the flipped byte by re-downloading one file
+== ephemeral baseline: without a shared cache every replica downloads
+ok   both ephemeral replicas downloaded 268435456 bytes each, and no claim exists
+== removing modelCache from a running service
+ok   the init container, volume and claim are gone and the service is Ready
+== deletion
+ok   deleting the InferenceService removed its cache claim
+E2E M2 OK
