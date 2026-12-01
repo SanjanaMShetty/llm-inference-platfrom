@@ -1,0 +1,10 @@
+captured_at: 2026-12-01T06:09:29Z
+git_commit:  cab2356
+git_dirty:   yes
+os:          Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+cpu:         Intel(R) Core(TM) Ultra 5 125H
+cpu_count:   18
+go:          go version go1.26.0 linux/amd64
+docker:      Docker version 29.7.2, build a7dcaa6
+kind:        kind v0.33.0 go1.26.7 linux/amd64
+kubectl:     Client Version: v1.37.1

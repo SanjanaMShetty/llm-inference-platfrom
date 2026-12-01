@@ -1,0 +1,7 @@
+apiVersion: v2
+name: llm-inference-platform
+description: Kubernetes operator for LLM inference services and model cache lifecycle
+type: application
+version: 0.3.0
+appVersion: "0.3.0"
+kubeVersion: ">=1.28.0-0"

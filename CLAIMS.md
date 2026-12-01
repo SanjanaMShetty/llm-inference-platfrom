@@ -16,6 +16,7 @@ the experiment that backs it. Delete claims you cannot back. Status is one of:
 | C-204 | A warm start needs no network access to the origin | experiments/m2-model-cache | measured | raw/unit-tests.txt |
 | C-205 | Scaling from one to three replicas with a shared cache is 2.53x faster at 512 MiB and 6.38x at 2 GiB than ephemeral downloads | experiments/m2-model-cache | measured | raw/coldwarm.csv |
 | C-206 | The cache condition reports Empty, Populating, Ready and Failed from the newest pod's preloader | experiments/m2-model-cache | measured | raw/full-tests.txt, raw/e2e.txt |
+| C-301 | The M3 Helm chart installs the operator and CRD, reconciles a sample to Ready, exports its phase metric, and removes release-owned runtime resources on uninstall | experiments/m3-packaging-observability | measured | raw/e2e.txt, raw/environment.txt |
 
 ## Rules
 

@@ -24,7 +24,7 @@ KIND_KUBECONFIG := $(LOCALBIN)/kind.kubeconfig
 ENVTEST_ASSETS   = KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)"
 
 .DEFAULT_GOAL := help
-.PHONY: help deps build test test-unit test-run cover vet fmt fmt-check lint check generate manifests verify-generated \
+.PHONY: help deps build test test-unit test-run cover vet fmt fmt-check lint check generate manifests verify-generated sync-chart-crds chart-lint m3-e2e \
 	run-fake image cluster load-image deploy smoke undeploy install-crds uninstall-crds run-operator \
 	operator-image operator-deploy operator-undeploy e2e measure-ready \
 	preloader-image preloader-load test-cache e2e-m2 measure-cache clean
@@ -56,8 +56,8 @@ generate: $(CONTROLLER_GEN) ## Regenerate deepcopy code from the API types
 manifests: $(CONTROLLER_GEN) ## Regenerate the CRD and RBAC from Go markers
 	$(CONTROLLER_GEN) rbac:roleName=llm-platform-operator-role crd paths=./... output:crd:artifacts:config=config/crd/bases output:rbac:artifacts:config=config/rbac
 
-verify-generated: generate manifests ## Fail if generated files are out of date (CI runs this)
-	@git diff --exit-code -- api config/crd config/rbac || { echo "generated files are out of date: run 'make generate manifests' and commit"; exit 1; }
+verify-generated: generate manifests sync-chart-crds ## Fail if generated files are out of date (CI runs this)
+	@git diff --exit-code -- api config/crd config/rbac charts/llm-inference-platform/crds || { echo "generated files are out of date: run 'make generate manifests' and commit"; exit 1; }
 
 test: $(SETUP_ENVTEST) ## Run all tests, including envtest integration tests, with the race detector
 	$(ENVTEST_ASSETS) go test -race -count=1 ./...
@@ -159,6 +159,18 @@ e2e-m2: ## End-to-end check of the model cache (operator must be running)
 
 measure-cache: ## Cache measurements: make measure-cache MODE=coldwarm|throughput RUNS=3
 	CLUSTER_NAME=$(CLUSTER_NAME) ./hack/measure-cache.sh $(MODE) $(RUNS)
+
+sync-chart-crds: ## Copy generated CRDs into Helm's CRD directory
+	@mkdir -p charts/llm-inference-platform/crds
+	cp config/crd/bases/inference.llmplatform.dev_inferenceservices.yaml charts/llm-inference-platform/crds/
+
+chart-lint: ## Lint and render the Helm chart with default and monitoring values
+	helm lint charts/llm-inference-platform
+	helm template llm-platform charts/llm-inference-platform >/dev/null
+	helm template llm-platform charts/llm-inference-platform --set metrics.serviceMonitor.enabled=true --set prometheusRule.enabled=true >/dev/null
+
+m3-e2e: ## Exercise Helm install, operator readiness, metrics, and uninstall in kind
+	CLUSTER_NAME=$(CLUSTER_NAME) ./hack/e2e-m3.sh
 
 clean: ## Delete the kind cluster and local build output
 	-kind delete cluster --name $(CLUSTER_NAME)

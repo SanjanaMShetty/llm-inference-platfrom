@@ -69,6 +69,9 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	if err := r.Get(ctx, req.NamespacedName, &isvc); err != nil {
 		// Deleted: the Deployment and Service carry owner references, so the
 		// garbage collector removes them. No finalizer is needed.
+		if apierrors.IsNotFound(err) {
+			recordInferenceServicePhase(req.Namespace, req.Name, "")
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if !isvc.DeletionTimestamp.IsZero() {
@@ -103,6 +106,7 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 			return ctrl.Result{}, fmt.Errorf("update status: %w", err)
 		}
 	}
+	recordInferenceServicePhase(isvc.Namespace, isvc.Name, string(newStatus.Phase))
 
 	// A failed apply is returned so controller-runtime retries with backoff.
 	return ctrl.Result{}, applyErr

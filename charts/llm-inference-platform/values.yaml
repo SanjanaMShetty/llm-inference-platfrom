@@ -1,0 +1,33 @@
+replicaCount: 1
+image:
+  repository: llm-platform-operator
+  tag: dev
+  pullPolicy: IfNotPresent
+preloaderImage:
+  repository: llm-platform-preloader
+  tag: dev
+  pullPolicy: IfNotPresent
+leaderElection: true
+metrics:
+  enabled: true
+  service:
+    port: 8080
+  serviceMonitor:
+    enabled: false
+    additionalLabels: {}
+    interval: 30s
+    scrapeTimeout: 10s
+prometheusRule:
+  enabled: false
+  additionalLabels: {}
+  rules:
+    reconcileErrors:
+      for: 10m
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+podAnnotations: {}
+podLabels: {}
