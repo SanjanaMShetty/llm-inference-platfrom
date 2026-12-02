@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"llm-platform/api/v1alpha1"
@@ -162,6 +163,57 @@ func TestOperatorNeverFightsTheAutoscaler(t *testing.T) {
 	}
 	if got := getISVC(t, key).Status.Replicas; got != 5 {
 		t.Errorf("status.replicas = %d, want 5", got)
+	}
+}
+
+func TestReconcileWithoutKEDAKeepsMinimumReplicasAndReportsMissingDependency(t *testing.T) {
+	requireEnvtest(t)
+	ns := newNamespace(t)
+	key := keyOf(ns, "keda-missing")
+	createISVC(t, ns, key.Name, func(i *v1alpha1.InferenceService) {
+		i.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{MinReplicas: 1, MaxReplicas: 4}
+	})
+	r := newReconciler(k8sClient)
+	if result, err := r.Reconcile(bg(), ctrl.Request{NamespacedName: key}); err != nil {
+		t.Fatalf("reconcile without KEDA: %v", err)
+	} else if result.RequeueAfter == 0 {
+		t.Fatal("reconcile should retry discovery so KEDA can be installed later")
+	}
+	dep := getDeployment(t, key)
+	if dep.Spec.Replicas == nil || *dep.Spec.Replicas != 1 {
+		t.Fatalf("replicas = %v, want minReplicas 1 while KEDA is absent", dep.Spec.Replicas)
+	}
+	got := getISVC(t, key)
+	condition := meta.FindStatusCondition(got.Status.Conditions, v1alpha1.ConditionAutoscaling)
+	if condition == nil || condition.Status != metav1.ConditionUnknown || condition.Reason != "KEDANotInstalled" {
+		t.Fatalf("Autoscaling condition = %+v, want Unknown/KEDANotInstalled", condition)
+	}
+	if !strings.Contains(condition.Message, "remains at minReplicas") {
+		t.Errorf("Autoscaling message = %q, want minimum-replica behavior", condition.Message)
+	}
+}
+
+func TestBackendWithoutMetricsStaysAtMinimumAndReportsReason(t *testing.T) {
+	requireEnvtest(t)
+	ns := newNamespace(t)
+	key := keyOf(ns, "ollama-static")
+	createISVC(t, ns, key.Name, func(i *v1alpha1.InferenceService) {
+		i.Spec.Backend = v1alpha1.BackendOllama
+		i.Spec.Image = "ollama:dev"
+		i.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{MinReplicas: 2, MaxReplicas: 4}
+	})
+	r := newReconciler(k8sClient)
+	reconcileOnce(t, r, key)
+	dep := getDeployment(t, key)
+	if dep.Spec.Replicas == nil || *dep.Spec.Replicas != 2 {
+		t.Fatalf("replicas = %v, want minReplicas 2", dep.Spec.Replicas)
+	}
+	condition := meta.FindStatusCondition(getISVC(t, key).Status.Conditions, v1alpha1.ConditionAutoscaling)
+	if condition == nil || condition.Status != metav1.ConditionFalse || condition.Reason != "MetricsUnavailable" {
+		t.Fatalf("Autoscaling condition = %+v, want False/MetricsUnavailable", condition)
+	}
+	if got := len(getService(t, key).Spec.Ports); got != 1 {
+		t.Errorf("Ollama Service exposes %d ports, want API port only", got)
 	}
 }
 

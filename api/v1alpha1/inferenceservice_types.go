@@ -57,6 +57,8 @@ const (
 	// ConditionModelCacheReady reports the state of the model weight cache:
 	// Empty, Populating, Ready, Failed, or Provisioned (no preload).
 	ConditionModelCacheReady = "ModelCacheReady"
+	// ConditionAutoscaling reports whether KEDA accepted and can run the scaler.
+	ConditionAutoscaling = "Autoscaling"
 )
 
 // InferenceServiceSpec is the desired state of a served model.
@@ -165,6 +167,39 @@ type AutoscalingSpec struct {
 	// +kubebuilder:default=1
 	// +optional
 	MaxReplicas int32 `json:"maxReplicas,omitempty"`
+
+	// PrometheusAddress is the in-cluster Prometheus URL used by KEDA's Prometheus scaler.
+	// It defaults to the Prometheus Operator service name. Set it when Prometheus is
+	// installed elsewhere; the endpoint must expose the service's vLLM metric series.
+	//
+	// +kubebuilder:validation:Pattern=`^https?://[^\s]+$`
+	// +kubebuilder:default="http://prometheus-operated.monitoring.svc:9090"
+	// +optional
+	PrometheusAddress string `json:"prometheusAddress,omitempty"`
+
+	// QueueTargetAverage is the desired number of waiting requests per replica.
+	// The KEDA trigger uses AverageValue so HPA divides the total queue by this target.
+	//
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:default=1
+	// +optional
+	QueueTargetAverage int32 `json:"queueTargetAverage,omitempty"`
+
+	// KVCacheTarget is the fraction of KV cache usage that triggers scale-up (0..1).
+	//
+	// +kubebuilder:validation:Minimum=0.05
+	// +kubebuilder:validation:Maximum=0.99
+	// +kubebuilder:default=0.8
+	// +optional
+	KVCacheTarget float64 `json:"kvCacheTarget,omitempty"`
+
+	// TTFTTargetSeconds is the p95 time-to-first-token scale-up target in seconds.
+	//
+	// +kubebuilder:validation:Minimum=0.05
+	// +kubebuilder:validation:Maximum=60
+	// +kubebuilder:default=2
+	// +optional
+	TTFTTargetSeconds float64 `json:"ttftTargetSeconds,omitempty"`
 }
 
 // AcceleratorSpec describes how a service obtains GPUs.

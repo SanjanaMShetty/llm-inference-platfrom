@@ -26,6 +26,7 @@ const (
 	containerName = "model-server"
 	portName      = "http"
 	servicePort   = 80
+	metricsPort   = 9090
 
 	probePeriodSeconds       = 5
 	defaultWeightLoadSeconds = 300
@@ -209,6 +210,21 @@ func resourceRequirements(spec *v1alpha1.InferenceServiceSpec) corev1.ResourceRe
 
 // buildService returns the desired ClusterIP Service in front of the pods.
 func buildService(isvc *v1alpha1.InferenceService) *corev1.Service {
+	profile, err := profileFor(isvc.Spec.Backend)
+	ports := []corev1.ServicePort{{
+		Name:       portName,
+		Port:       servicePort,
+		TargetPort: intstr.FromString(portName),
+		Protocol:   corev1.ProtocolTCP,
+	}}
+	if err == nil && profile.metrics {
+		ports = append(ports, corev1.ServicePort{
+			Name:       "metrics",
+			Port:       metricsPort,
+			TargetPort: intstr.FromString(portName),
+			Protocol:   corev1.ProtocolTCP,
+		})
+	}
 	return &corev1.Service{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Service"},
 		ObjectMeta: metav1.ObjectMeta{
@@ -219,12 +235,7 @@ func buildService(isvc *v1alpha1.InferenceService) *corev1.Service {
 		Spec: corev1.ServiceSpec{
 			Type:     corev1.ServiceTypeClusterIP,
 			Selector: selectorLabels(isvc.Name),
-			Ports: []corev1.ServicePort{{
-				Name:       portName,
-				Port:       servicePort,
-				TargetPort: intstr.FromString(portName),
-				Protocol:   corev1.ProtocolTCP,
-			}},
+			Ports:    ports,
 		},
 	}
 }

@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Exercise the KEDA-backed M4 autoscaler with a synthetic, staged load ramp.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+CLUSTER_NAME="${CLUSTER_NAME:-llm-platform-m4}"
+CTX="kind-${CLUSTER_NAME}"
+RELEASE="${HELM_RELEASE:-llm-platform}"
+SYSTEM_NS="${HELM_NAMESPACE:-llm-platform-system}"
+TEST_NS="m4"
+OUTPUT_DIR="${OUTPUT_DIR:-experiments/m4-autoscaling/raw}"
+K=(kubectl --context "$CTX")
+created=0
+
+mkdir -p "$OUTPUT_DIR"
+if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
+  echo "kind cluster '$CLUSTER_NAME' already exists; choose a new name for the isolated M4 run" >&2
+  exit 1
+fi
+kind create cluster --name "$CLUSTER_NAME" --config hack/kind-config.yaml --wait 120s
+created=1
+
+cleanup() {
+  local code=$?
+  helm --kube-context "$CTX" uninstall "$RELEASE" --namespace "$SYSTEM_NS" --wait >/dev/null 2>&1 || true
+  helm --kube-context "$CTX" uninstall keda --namespace keda --wait >/dev/null 2>&1 || true
+  "${K[@]}" delete namespace "$TEST_NS" monitoring --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  "${K[@]}" delete clusterrole m4-prometheus --ignore-not-found >/dev/null 2>&1 || true
+  "${K[@]}" delete clusterrolebinding m4-prometheus --ignore-not-found >/dev/null 2>&1 || true
+  if [ "$created" = 1 ]; then kind delete cluster --name "$CLUSTER_NAME" >/dev/null; fi
+  exit "$code"
+}
+trap cleanup EXIT
+
+helm repo add kedacore https://kedacore.github.io/charts >/dev/null
+helm repo update kedacore >/dev/null
+helm upgrade --install keda kedacore/keda --version 2.21.0 \
+  --kube-context "$CTX" --namespace keda --create-namespace --wait --timeout 240s
+"${K[@]}" apply -f deploy/m4-prometheus.yaml
+"${K[@]}" -n monitoring rollout status deployment/m4-prometheus --timeout=120s
+
+docker build -t fakebackend:dev .
+docker build -f Dockerfile.operator -t llm-platform-operator:dev .
+docker build -f Dockerfile.preloader -t llm-platform-preloader:dev .
+kind load docker-image fakebackend:dev llm-platform-operator:dev llm-platform-preloader:dev --name "$CLUSTER_NAME"
+helm upgrade --install "$RELEASE" charts/llm-inference-platform \
+  --kube-context "$CTX" --namespace "$SYSTEM_NS" --create-namespace --wait --timeout 180s
+"${K[@]}" create namespace "$TEST_NS" --dry-run=client -o yaml | "${K[@]}" apply -f -
+"${K[@]}" apply -f config/samples/inferenceservice_autoscaling.yaml
+"${K[@]}" wait --for=condition=Ready inferenceservice/demo-autoscale --namespace "$TEST_NS" --timeout=180s
+"${K[@]}" wait --for=condition=Ready scaledobject/demo-autoscale --namespace "$TEST_NS" --timeout=180s
+
+port_log="${TMPDIR:-/tmp}/m4-prometheus-forward-${CLUSTER_NAME}.log"
+"${K[@]}" -n monitoring port-forward svc/prometheus-operated 19090:9090 >"$port_log" 2>&1 &
+port_forward_pid=$!
+trap 'kill "$port_forward_pid" >/dev/null 2>&1 || true; cleanup' EXIT
+for _ in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:19090/-/ready >/dev/null; then break; fi
+  sleep 1
+done
+curl -fsS http://127.0.0.1:19090/-/ready >/dev/null
+
+csv="$OUTPUT_DIR/queue-replicas-ttft.csv"
+printf 'stage,elapsed_seconds,desired_replicas,ready_replicas,waiting_requests,p95_ttft_seconds\n' >"$csv"
+queue_query='sum(vllm:num_requests_waiting{namespace="m4",llm_platform_io_inference_service="demo-autoscale"})'
+ttft_query='histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace="m4",llm_platform_io_inference_service="demo-autoscale"}[1m]))) or vector(0)'
+prom_value() {
+  curl -fsSG http://127.0.0.1:19090/api/v1/query --data-urlencode "query=$1" |
+    jq -r '.data.result[0].value[1] // "0"'
+}
+
+hack/capture-env.sh >"$OUTPUT_DIR/environment.txt"
+{
+  echo "keda_chart: 2.21.0"
+  echo "prometheus_image: prom/prometheus:v3.5.0"
+  "${K[@]}" get nodes -o wide
+} >>"$OUTPUT_DIR/environment.txt"
+start_time="$(date +%s)"
+printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$OUTPUT_DIR/run-start-utc.txt"
+"${K[@]}" -n "$TEST_NS" apply -f - <<'YAML'
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: m4-ramp
+  namespace: m4
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: load
+          image: curlimages/curl:8.12.1
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              payload='{"model":"fake-llm","stream":false,"max_tokens":64,"messages":[{"role":"user","content":"synthetic m4 ramp"}]}'
+              run_stage() {
+                workers="$1"
+                batches="$2"
+                batch=0
+                while [ "$batch" -lt "$batches" ]; do
+                  for request in $(seq 1 "$workers"); do
+                    curl -fsS --max-time 60 -H 'Content-Type: application/json' \
+                      --data-binary "$payload" http://demo-autoscale.m4.svc/v1/chat/completions \
+                      >/dev/null &
+                  done
+                  wait
+                  batch=$((batch + 1))
+                done
+              }
+              # Early ramp: enough queue to request a second replica, while TTFT is below 2s.
+              echo M4_STAGE=early
+              run_stage 10 12
+              # Sustained overload: force the scaler to its configured ceiling and exercise p95.
+              echo M4_STAGE=sustained
+              run_stage 100 8
+YAML
+
+scale_ready_elapsed=""
+ttft_cross_elapsed=""
+load_stage=early
+while true; do
+  elapsed=$(( $(date +%s) - start_time ))
+  replicas="$("${K[@]}" -n "$TEST_NS" get deployment demo-autoscale -o jsonpath='{.spec.replicas}')"
+  ready="$("${K[@]}" -n "$TEST_NS" get deployment demo-autoscale -o jsonpath='{.status.availableReplicas}')"
+  ready="${ready:-0}"
+  queue="$(prom_value "$queue_query")"
+  p95="$(prom_value "$ttft_query")"
+  if "${K[@]}" -n "$TEST_NS" logs job/m4-ramp 2>/dev/null | grep -q 'M4_STAGE=sustained'; then load_stage=sustained; fi
+  printf '%s,%s,%s,%s,%s,%s\n' "$load_stage" "$elapsed" "$replicas" "$ready" "$queue" "$p95" >>"$csv"
+  if [ -z "$scale_ready_elapsed" ] && [ "$ready" -gt 1 ]; then scale_ready_elapsed="$elapsed"; fi
+  if [ -z "$ttft_cross_elapsed" ] && awk -v p="$p95" 'BEGIN { exit !(p >= 2.0) }'; then ttft_cross_elapsed="$elapsed"; fi
+  if "${K[@]}" -n "$TEST_NS" get job m4-ramp -o jsonpath='{.status.succeeded}' 2>/dev/null | grep -q '^1$'; then break; fi
+  if [ "$elapsed" -gt 300 ]; then
+    "${K[@]}" -n "$TEST_NS" describe job m4-ramp || true
+    exit 1
+  fi
+  sleep 1
+done
+
+"${K[@]}" -n "$TEST_NS" get inferenceservice demo-autoscale -o yaml >"$OUTPUT_DIR/inferenceservice-status.yaml"
+"${K[@]}" -n "$TEST_NS" get scaledobject,hpa,pods -o wide >"$OUTPUT_DIR/scaler-and-pods.txt"
+"${K[@]}" -n "$TEST_NS" get pods -l llm-platform.io/inference-service=demo-autoscale -o json >"$OUTPUT_DIR/pods.json"
+"${K[@]}" -n "$TEST_NS" get events --sort-by=.lastTimestamp >"$OUTPUT_DIR/events.txt"
+if [ -z "$scale_ready_elapsed" ]; then
+  echo "M4 failed: load ramp did not make a second replica Ready" >&2
+  exit 1
+fi
+if [ -z "$ttft_cross_elapsed" ]; then
+  echo "M4 failed: sustained ramp did not cross the 2s p95 TTFT target; inspect $csv" >&2
+  exit 1
+fi
+if [ "$scale_ready_elapsed" -ge "$ttft_cross_elapsed" ]; then
+  echo "M4 failed: p95 TTFT crossed its target before a second replica was Ready (scale=${scale_ready_elapsed}s, p95=${ttft_cross_elapsed}s)" >&2
+  exit 1
+fi
+
+python3 experiments/m4-autoscaling/plot.py "$csv" "$OUTPUT_DIR/queue-replicas-ttft.svg"
+python3 experiments/m4-autoscaling/analyze.py "$csv" \
+  --pods-json "$OUTPUT_DIR/pods.json" --start-utc "$OUTPUT_DIR/run-start-utc.txt" \
+  >"$OUTPUT_DIR/summary.txt"
+printf 'M4 KEDA ramp passed: second replica Ready at %ss; p95 TTFT first crossed 2s at %ss.\n' "$scale_ready_elapsed" "$ttft_cross_elapsed"
+printf 'Raw time series and Kubernetes state: %s\n' "$OUTPUT_DIR"

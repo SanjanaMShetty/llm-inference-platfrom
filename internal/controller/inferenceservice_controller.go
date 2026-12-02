@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -50,6 +51,8 @@ type InferenceServiceReconciler struct {
 	// PreloaderImage is the image of the model-cache init container. Empty means
 	// the built-in default.
 	PreloaderImage string
+	// RESTMapper discovers whether the optional KEDA ScaledObject API is installed.
+	RESTMapper meta.RESTMapper
 }
 
 // +kubebuilder:rbac:groups=inference.llmplatform.dev,resources=inferenceservices,verbs=get;list;watch;update;patch
@@ -60,6 +63,7 @@ type InferenceServiceReconciler struct {
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups=keda.sh,resources=scaledobjects,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile drives one InferenceService toward its spec and records the result.
 func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -99,7 +103,11 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		pods = podList.Items
 	}
 
-	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, pvc: pvc, applyErr: applyErr})
+	auto := autoscalingResult{condition: autoCondition(&isvc, metav1.ConditionUnknown, "WaitingForDeployment", "waiting for the InferenceService Deployment to reconcile")}
+	if applyErr == nil {
+		auto = r.reconcileAutoscaler(ctx, &isvc)
+	}
+	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, pvc: pvc, applyErr: applyErr, autoscaling: auto.condition})
 	if !apiequality.Semantic.DeepEqual(isvc.Status, newStatus) {
 		isvc.Status = newStatus
 		if err := r.Status().Update(ctx, &isvc); err != nil {
@@ -109,7 +117,10 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	recordInferenceServicePhase(isvc.Namespace, isvc.Name, string(newStatus.Phase))
 
 	// A failed apply is returned so controller-runtime retries with backoff.
-	return ctrl.Result{}, applyErr
+	if applyErr != nil {
+		return ctrl.Result{}, applyErr
+	}
+	return ctrl.Result{RequeueAfter: auto.requeue}, auto.err
 }
 
 // applyChildren server-side-applies the Deployment and Service and returns the

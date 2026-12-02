@@ -90,6 +90,13 @@ spec:
                   Autoscaling bounds the replica count. The operator uses minReplicas as the
                   initial replica count only; afterwards an autoscaler owns spec.replicas.
                 properties:
+                  kvCacheTarget:
+                    default: 0.8
+                    description: KVCacheTarget is the fraction of KV cache usage that
+                      triggers scale-up (0..1).
+                    maximum: 0.99
+                    minimum: 0.05
+                    type: number
                   maxReplicas:
                     default: 1
                     description: MaxReplicas is the upper bound.
@@ -103,6 +110,29 @@ spec:
                     format: int32
                     minimum: 1
                     type: integer
+                  prometheusAddress:
+                    default: http://prometheus-operated.monitoring.svc:9090
+                    description: |-
+                      PrometheusAddress is the in-cluster Prometheus URL used by KEDA's Prometheus scaler.
+                      It defaults to the Prometheus Operator service name. Set it when Prometheus is
+                      installed elsewhere; the endpoint must expose the service's vLLM metric series.
+                    pattern: ^https?://[^\s]+$
+                    type: string
+                  queueTargetAverage:
+                    default: 1
+                    description: |-
+                      QueueTargetAverage is the desired number of waiting requests per replica.
+                      The KEDA trigger uses AverageValue so HPA divides the total queue by this target.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  ttftTargetSeconds:
+                    default: 2
+                    description: TTFTTargetSeconds is the p95 time-to-first-token
+                      scale-up target in seconds.
+                    maximum: 60
+                    minimum: 0.05
+                    type: number
                 type: object
                 x-kubernetes-validations:
                 - message: maxReplicas must be greater than or equal to minReplicas

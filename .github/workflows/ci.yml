@@ -94,6 +94,27 @@ jobs:
         run: go install sigs.k8s.io/kind@v0.33.0
       - run: make m3-e2e CLUSTER_NAME=llm-platform-ci
 
+  kind-m4-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v5.0.1
+        with:
+          version: v4.3.1
+      - name: Install kind
+        run: go install sigs.k8s.io/kind@v0.33.0
+      - name: Run KEDA ramp check
+        run: make m4-e2e M4_CLUSTER_NAME=llm-platform-m4-ci
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m4-autoscaling-raw
+          path: experiments/m4-autoscaling/raw/
+          if-no-files-found: warn
+
   terraform:
     runs-on: ubuntu-latest
     steps:

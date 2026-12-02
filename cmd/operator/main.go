@@ -53,6 +53,7 @@ func main() {
 	if err := (&controller.InferenceServiceReconciler{
 		Client:         mgr.GetClient(),
 		Scheme:         mgr.GetScheme(),
+		RESTMapper:     mgr.GetRESTMapper(),
 		PreloaderImage: preloaderImage,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller")
