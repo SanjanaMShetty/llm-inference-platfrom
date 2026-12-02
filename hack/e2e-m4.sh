@@ -9,7 +9,7 @@ CTX="kind-${CLUSTER_NAME}"
 RELEASE="${HELM_RELEASE:-llm-platform}"
 SYSTEM_NS="${HELM_NAMESPACE:-llm-platform-system}"
 TEST_NS="m4"
-OUTPUT_DIR="${OUTPUT_DIR:-experiments/m4-autoscaling/raw}"
+OUTPUT_DIR="experiments/m4-autoscaling/raw"
 K=(kubectl --context "$CTX")
 created=0
 
@@ -159,9 +159,7 @@ if [ "$scale_ready_elapsed" -ge "$ttft_cross_elapsed" ]; then
   exit 1
 fi
 
-python3 experiments/m4-autoscaling/plot.py "$csv" "$OUTPUT_DIR/queue-replicas-ttft.svg"
-python3 experiments/m4-autoscaling/analyze.py "$csv" \
-  --pods-json "$OUTPUT_DIR/pods.json" --start-utc "$OUTPUT_DIR/run-start-utc.txt" \
-  >"$OUTPUT_DIR/summary.txt"
+python3 experiments/m4-autoscaling/plot.py
+python3 experiments/m4-autoscaling/analyze.py >"$OUTPUT_DIR/summary.txt"
 printf 'M4 KEDA ramp passed: second replica Ready at %ss; p95 TTFT first crossed 2s at %ss.\n' "$scale_ready_elapsed" "$ttft_cross_elapsed"
 printf 'Raw time series and Kubernetes state: %s\n' "$OUTPUT_DIR"
