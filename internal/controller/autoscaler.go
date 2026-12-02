@@ -21,7 +21,7 @@ const (
 	kedaAPIVersion             = "keda.sh/v1alpha1"
 	kedaGroup                  = "keda.sh"
 	kedaKind                   = "ScaledObject"
-	defaultPrometheusAddress   = "http://prometheus-operated.monitoring.svc:9090"
+	defaultPrometheusAddress   = "https://prometheus-operated.monitoring.svc:9090"
 	defaultQueueTarget         = int32(1)
 	defaultKVCacheTarget       = 0.8
 	defaultTTFTTargetSeconds   = 2.0
@@ -204,16 +204,16 @@ func buildScaledObject(isvc *v1alpha1.InferenceService) *unstructured.Unstructur
 				},
 			},
 			"triggers": []interface{}{
-				prometheusTrigger(a.PrometheusAddress, queueQuery, strconv.FormatInt(int64(a.QueueTargetAverage), 10), "AverageValue"),
-				prometheusTrigger(a.PrometheusAddress, kvQuery, fmt.Sprintf("%g", a.KVCacheTarget), "Value"),
-				prometheusTrigger(a.PrometheusAddress, ttftQuery, fmt.Sprintf("%g", a.TTFTTargetSeconds), "Value"),
+				prometheusTrigger(a.PrometheusAddress, a.PrometheusTriggerAuthentication, queueQuery, strconv.FormatInt(int64(a.QueueTargetAverage), 10), "AverageValue"),
+				prometheusTrigger(a.PrometheusAddress, a.PrometheusTriggerAuthentication, kvQuery, fmt.Sprintf("%g", a.KVCacheTarget), "Value"),
+				prometheusTrigger(a.PrometheusAddress, a.PrometheusTriggerAuthentication, ttftQuery, fmt.Sprintf("%g", a.TTFTTargetSeconds), "Value"),
 			},
 		},
 	}}
 }
 
-func prometheusTrigger(address, query, threshold, metricType string) map[string]interface{} {
-	return map[string]interface{}{
+func prometheusTrigger(address, authenticationName, query, threshold, metricType string) map[string]interface{} {
+	trigger := map[string]interface{}{
 		"type":       "prometheus",
 		"metricType": metricType,
 		"metadata": map[string]interface{}{
@@ -223,6 +223,10 @@ func prometheusTrigger(address, query, threshold, metricType string) map[string]
 			"ignoreNullValues": "false",
 		},
 	}
+	if authenticationName != "" {
+		trigger["authenticationRef"] = map[string]interface{}{"name": authenticationName}
+	}
+	return trigger
 }
 
 func (r *InferenceServiceReconciler) deleteScaledObject(ctx context.Context, isvc *v1alpha1.InferenceService) error {

@@ -10,6 +10,7 @@ RELEASE="${HELM_RELEASE:-llm-platform}"
 SYSTEM_NS="${HELM_NAMESPACE:-llm-platform-system}"
 TEST_NS="m4"
 OUTPUT_DIR="experiments/m4-autoscaling/raw"
+CERT_DIR="$(mktemp -d)"
 K=(kubectl --context "$CTX")
 created=0
 
@@ -29,6 +30,7 @@ cleanup() {
   "${K[@]}" delete clusterrole m4-prometheus --ignore-not-found >/dev/null 2>&1 || true
   "${K[@]}" delete clusterrolebinding m4-prometheus --ignore-not-found >/dev/null 2>&1 || true
   if [ "$created" = 1 ]; then kind delete cluster --name "$CLUSTER_NAME" >/dev/null; fi
+  rm -rf "$CERT_DIR"
   exit "$code"
 }
 trap cleanup EXIT
@@ -37,6 +39,14 @@ helm repo add kedacore https://kedacore.github.io/charts >/dev/null
 helm repo update kedacore >/dev/null
 helm upgrade --install keda kedacore/keda --version 2.21.0 \
   --kube-context "$CTX" --namespace keda --create-namespace --wait --timeout 240s
+openssl req -x509 -nodes -days 2 -newkey rsa:2048 \
+  -keyout "$CERT_DIR/tls.key" -out "$CERT_DIR/tls.crt" \
+  -subj "/CN=prometheus-operated.monitoring.svc" \
+  -addext "subjectAltName=DNS:prometheus-operated.monitoring.svc" \
+  -addext "basicConstraints=critical,CA:TRUE"
+"${K[@]}" create namespace monitoring --dry-run=client -o yaml | "${K[@]}" apply -f -
+"${K[@]}" create secret tls m4-prometheus-server-tls --namespace monitoring \
+  --cert="$CERT_DIR/tls.crt" --key="$CERT_DIR/tls.key" --dry-run=client -o yaml | "${K[@]}" apply -f -
 "${K[@]}" apply -f deploy/m4-prometheus.yaml
 "${K[@]}" -n monitoring rollout status deployment/m4-prometheus --timeout=120s
 
@@ -47,6 +57,20 @@ kind load docker-image fakebackend:dev llm-platform-operator:dev llm-platform-pr
 helm upgrade --install "$RELEASE" charts/llm-inference-platform \
   --kube-context "$CTX" --namespace "$SYSTEM_NS" --create-namespace --wait --timeout 180s
 "${K[@]}" create namespace "$TEST_NS" --dry-run=client -o yaml | "${K[@]}" apply -f -
+"${K[@]}" create secret generic m4-prometheus-ca --namespace "$TEST_NS" \
+  --from-file=ca="$CERT_DIR/tls.crt" --dry-run=client -o yaml | "${K[@]}" apply -f -
+"${K[@]}" apply -f - <<'YAML'
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: m4-prometheus-ca
+  namespace: m4
+spec:
+  secretTargetRef:
+    - parameter: ca
+      name: m4-prometheus-ca
+      key: ca
+YAML
 "${K[@]}" apply -f config/samples/inferenceservice_autoscaling.yaml
 "${K[@]}" wait --for=condition=Ready inferenceservice/demo-autoscale --namespace "$TEST_NS" --timeout=180s
 "${K[@]}" wait --for=condition=Ready scaledobject/demo-autoscale --namespace "$TEST_NS" --timeout=180s
@@ -56,17 +80,20 @@ port_log="${TMPDIR:-/tmp}/m4-prometheus-forward-${CLUSTER_NAME}.log"
 port_forward_pid=$!
 trap 'kill "$port_forward_pid" >/dev/null 2>&1 || true; cleanup' EXIT
 for _ in $(seq 1 60); do
-  if curl -fsS http://127.0.0.1:19090/-/ready >/dev/null; then break; fi
+  if curl --cacert "$CERT_DIR/tls.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
+    -fsS https://prometheus-operated.monitoring.svc:19090/-/ready >/dev/null; then break; fi
   sleep 1
 done
-curl -fsS http://127.0.0.1:19090/-/ready >/dev/null
+curl --cacert "$CERT_DIR/tls.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
+  -fsS https://prometheus-operated.monitoring.svc:19090/-/ready >/dev/null
 
 csv="$OUTPUT_DIR/queue-replicas-ttft.csv"
 printf 'stage,elapsed_seconds,desired_replicas,ready_replicas,waiting_requests,p95_ttft_seconds\n' >"$csv"
 queue_query='sum(vllm:num_requests_waiting{namespace="m4",llm_platform_io_inference_service="demo-autoscale"})'
 ttft_query='histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace="m4",llm_platform_io_inference_service="demo-autoscale"}[1m]))) or vector(0)'
 prom_value() {
-  curl -fsSG http://127.0.0.1:19090/api/v1/query --data-urlencode "query=$1" |
+  curl --cacert "$CERT_DIR/tls.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
+    -fsSG https://prometheus-operated.monitoring.svc:19090/api/v1/query --data-urlencode "query=$1" |
     jq -r '.data.result[0].value[1] // "0"'
 }
 

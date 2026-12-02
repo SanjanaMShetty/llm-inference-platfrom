@@ -12,7 +12,8 @@ spec:
   autoscaling:
     minReplicas: 1
     maxReplicas: 3
-    prometheusAddress: http://prometheus-operated.monitoring.svc:9090
+    prometheusAddress: https://prometheus-operated.monitoring.svc:9090
+    prometheusTriggerAuthentication: m4-prometheus-ca
     queueTargetAverage: 1
     kvCacheTarget: 0.8
     ttftTargetSeconds: 2

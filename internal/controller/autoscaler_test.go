@@ -17,7 +17,8 @@ func TestBuildScaledObjectUsesEarlySignalsAndPreservesReplicaOwnership(t *testin
 	isvc := testISVC()
 	isvc.UID = "service-uid"
 	isvc.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{
-		MinReplicas: 2, MaxReplicas: 8, PrometheusAddress: "http://prometheus.monitoring.svc:9090",
+		MinReplicas: 2, MaxReplicas: 8, PrometheusAddress: "https://prometheus.monitoring.svc:9090",
+		PrometheusTriggerAuthentication: "prometheus-ca",
 		QueueTargetAverage: 1, KVCacheTarget: 0.75, TTFTTargetSeconds: 1.5,
 	}
 	isvc.Spec.WeightLoadTimeSeconds = 420
@@ -71,8 +72,12 @@ func TestBuildScaledObjectUsesEarlySignalsAndPreservesReplicaOwnership(t *testin
 		if query, _ := metadata["query"].(string); !containsString(query, want[i].contains) {
 			t.Errorf("trigger %d query = %q; missing %q", i, query, want[i].contains)
 		}
-		if metadata["serverAddress"] != "http://prometheus.monitoring.svc:9090" {
+		if metadata["serverAddress"] != "https://prometheus.monitoring.svc:9090" {
 			t.Errorf("trigger %d serverAddress = %v", i, metadata["serverAddress"])
+		}
+		authentication, ok := m["authenticationRef"].(map[string]interface{})
+		if !ok || authentication["name"] != "prometheus-ca" {
+			t.Errorf("trigger %d authenticationRef = %v, want prometheus-ca", i, m["authenticationRef"])
 		}
 	}
 	queue := triggers[0].(map[string]interface{})["metadata"].(map[string]interface{})

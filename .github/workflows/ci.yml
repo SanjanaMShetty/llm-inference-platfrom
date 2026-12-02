@@ -91,7 +91,12 @@ jobs:
         with:
           version: v4.3.1
       - name: Install kind
-        run: go install sigs.k8s.io/kind@v0.33.0
+        env:
+          GOBIN: ${{ runner.temp }}/bin
+        run: |
+          mkdir -p "$GOBIN"
+          go install -mod=readonly -modfile=hack/tools/kind/go.mod sigs.k8s.io/kind
+          echo "$GOBIN" >> "$GITHUB_PATH"
       - run: make m3-e2e CLUSTER_NAME=llm-platform-ci
 
   kind-m4-e2e:
@@ -105,7 +110,12 @@ jobs:
         with:
           version: v4.3.1
       - name: Install kind
-        run: go install sigs.k8s.io/kind@v0.33.0
+        env:
+          GOBIN: ${{ runner.temp }}/bin
+        run: |
+          mkdir -p "$GOBIN"
+          go install -mod=readonly -modfile=hack/tools/kind/go.mod sigs.k8s.io/kind
+          echo "$GOBIN" >> "$GITHUB_PATH"
       - name: Run KEDA ramp check
         run: make m4-e2e M4_CLUSTER_NAME=llm-platform-m4-ci
       - uses: actions/upload-artifact@v4

@@ -111,12 +111,20 @@ spec:
                     minimum: 1
                     type: integer
                   prometheusAddress:
-                    default: http://prometheus-operated.monitoring.svc:9090
+                    default: https://prometheus-operated.monitoring.svc:9090
                     description: |-
-                      PrometheusAddress is the in-cluster Prometheus URL used by KEDA's Prometheus scaler.
-                      It defaults to the Prometheus Operator service name. Set it when Prometheus is
-                      installed elsewhere; the endpoint must expose the service's vLLM metric series.
-                    pattern: ^https?://[^\s]+$
+                      PrometheusAddress is the HTTPS URL used by KEDA's Prometheus scaler.
+                      It defaults to the in-cluster Prometheus service. The endpoint must expose
+                      the service's vLLM metric series and present a certificate trusted by KEDA.
+                    pattern: ^https://[^\s]+$
+                    type: string
+                  prometheusTriggerAuthentication:
+                    description: |-
+                      PrometheusTriggerAuthentication references a same-namespace KEDA
+                      TriggerAuthentication that supplies the Prometheus CA certificate.
+                      Omit it when KEDA trusts the Prometheus certificate through its system roots.
+                    maxLength: 253
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                     type: string
                   queueTargetAverage:
                     default: 1

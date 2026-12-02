@@ -168,14 +168,22 @@ type AutoscalingSpec struct {
 	// +optional
 	MaxReplicas int32 `json:"maxReplicas,omitempty"`
 
-	// PrometheusAddress is the in-cluster Prometheus URL used by KEDA's Prometheus scaler.
-	// It defaults to the Prometheus Operator service name. Set it when Prometheus is
-	// installed elsewhere; the endpoint must expose the service's vLLM metric series.
+	// PrometheusAddress is the HTTPS URL used by KEDA's Prometheus scaler.
+	// It defaults to the in-cluster Prometheus service. The endpoint must expose
+	// the service's vLLM metric series and present a certificate trusted by KEDA.
 	//
-	// +kubebuilder:validation:Pattern=`^https?://[^\s]+$`
-	// +kubebuilder:default="http://prometheus-operated.monitoring.svc:9090"
+	// +kubebuilder:validation:Pattern=`^https://[^\s]+$`
+	// +kubebuilder:default="https://prometheus-operated.monitoring.svc:9090"
 	// +optional
 	PrometheusAddress string `json:"prometheusAddress,omitempty"`
+
+	// PrometheusTriggerAuthentication references a same-namespace KEDA
+	// TriggerAuthentication that supplies the Prometheus CA certificate.
+	// Omit it when KEDA trusts the Prometheus certificate through its system roots.
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
+	// +optional
+	PrometheusTriggerAuthentication string `json:"prometheusTriggerAuthentication,omitempty"`
 
 	// QueueTargetAverage is the desired number of waiting requests per replica.
 	// The KEDA trigger uses AverageValue so HPA divides the total queue by this target.
