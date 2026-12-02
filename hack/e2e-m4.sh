@@ -29,7 +29,7 @@ cleanup() {
   "${K[@]}" delete namespace "$TEST_NS" monitoring --ignore-not-found --wait=false >/dev/null 2>&1 || true
   "${K[@]}" delete clusterrole m4-prometheus --ignore-not-found >/dev/null 2>&1 || true
   "${K[@]}" delete clusterrolebinding m4-prometheus --ignore-not-found >/dev/null 2>&1 || true
-  if [ "$created" = 1 ]; then kind delete cluster --name "$CLUSTER_NAME" >/dev/null; fi
+  if [[ "$created" == 1 ]]; then kind delete cluster --name "$CLUSTER_NAME" >/dev/null; fi
   rm -rf "$CERT_DIR"
   exit "$code"
 }
@@ -159,10 +159,10 @@ while true; do
   p95="$(prom_value "$ttft_query")"
   if "${K[@]}" -n "$TEST_NS" logs job/m4-ramp 2>/dev/null | grep -q 'M4_STAGE=sustained'; then load_stage=sustained; fi
   printf '%s,%s,%s,%s,%s,%s\n' "$load_stage" "$elapsed" "$replicas" "$ready" "$queue" "$p95" >>"$csv"
-  if [ -z "$scale_ready_elapsed" ] && [ "$ready" -gt 1 ]; then scale_ready_elapsed="$elapsed"; fi
-  if [ -z "$ttft_cross_elapsed" ] && awk -v p="$p95" 'BEGIN { exit !(p >= 2.0) }'; then ttft_cross_elapsed="$elapsed"; fi
+  if [[ -z "$scale_ready_elapsed" && "$ready" -gt 1 ]]; then scale_ready_elapsed="$elapsed"; fi
+  if [[ -z "$ttft_cross_elapsed" ]] && awk -v p="$p95" 'BEGIN { exit !(p >= 2.0) }'; then ttft_cross_elapsed="$elapsed"; fi
   if "${K[@]}" -n "$TEST_NS" get job m4-ramp -o jsonpath='{.status.succeeded}' 2>/dev/null | grep -q '^1$'; then break; fi
-  if [ "$elapsed" -gt 300 ]; then
+  if [[ "$elapsed" -gt 300 ]]; then
     "${K[@]}" -n "$TEST_NS" describe job m4-ramp || true
     exit 1
   fi
@@ -173,15 +173,15 @@ done
 "${K[@]}" -n "$TEST_NS" get scaledobject,hpa,pods -o wide >"$OUTPUT_DIR/scaler-and-pods.txt"
 "${K[@]}" -n "$TEST_NS" get pods -l llm-platform.io/inference-service=demo-autoscale -o json >"$OUTPUT_DIR/pods.json"
 "${K[@]}" -n "$TEST_NS" get events --sort-by=.lastTimestamp >"$OUTPUT_DIR/events.txt"
-if [ -z "$scale_ready_elapsed" ]; then
+if [[ -z "$scale_ready_elapsed" ]]; then
   echo "M4 failed: load ramp did not make a second replica Ready" >&2
   exit 1
 fi
-if [ -z "$ttft_cross_elapsed" ]; then
+if [[ -z "$ttft_cross_elapsed" ]]; then
   echo "M4 failed: sustained ramp did not cross the 2s p95 TTFT target; inspect $csv" >&2
   exit 1
 fi
-if [ "$scale_ready_elapsed" -ge "$ttft_cross_elapsed" ]; then
+if [[ "$scale_ready_elapsed" -ge "$ttft_cross_elapsed" ]]; then
   echo "M4 failed: p95 TTFT crossed its target before a second replica was Ready (scale=${scale_ready_elapsed}s, p95=${ttft_cross_elapsed}s)" >&2
   exit 1
 fi

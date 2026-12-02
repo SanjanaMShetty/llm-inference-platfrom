@@ -93,6 +93,15 @@ spec:
       containers:
         - name: prometheus
           image: prom/prometheus:v3.5.0
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 1Gi
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --web.config.file=/etc/prometheus/web.yml
