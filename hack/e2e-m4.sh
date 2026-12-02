@@ -73,7 +73,16 @@ spec:
 YAML
 "${K[@]}" apply -f config/samples/inferenceservice_autoscaling.yaml
 "${K[@]}" wait --for=condition=Ready inferenceservice/demo-autoscale --namespace "$TEST_NS" --timeout=180s
-"${K[@]}" wait --for=condition=Ready scaledobject/demo-autoscale --namespace "$TEST_NS" --timeout=180s
+if ! "${K[@]}" wait --for=condition=Ready scaledobject/demo-autoscale --namespace "$TEST_NS" --timeout=180s; then
+  echo "M4 failed: KEDA did not mark the generated ScaledObject Ready; collecting diagnostics" >&2
+  "${K[@]}" -n "$TEST_NS" describe scaledobject demo-autoscale || true
+  "${K[@]}" -n "$TEST_NS" describe triggerauthentication m4-prometheus-ca || true
+  "${K[@]}" -n "$TEST_NS" get scaledobject,hpa,triggerauthentication -o yaml || true
+  "${K[@]}" -n keda logs deployment/keda-operator --all-containers --tail=100 || true
+  "${K[@]}" -n monitoring logs deployment/m4-prometheus --tail=80 || true
+  "${K[@]}" -n "$TEST_NS" get events --sort-by=.lastTimestamp || true
+  exit 1
+fi
 
 port_log="${TMPDIR:-/tmp}/m4-prometheus-forward-${CLUSTER_NAME}.log"
 "${K[@]}" -n monitoring port-forward svc/prometheus-operated 19090:9090 >"$port_log" 2>&1 &
