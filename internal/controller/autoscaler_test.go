@@ -19,7 +19,7 @@ func TestBuildScaledObjectUsesEarlySignalsAndPreservesReplicaOwnership(t *testin
 	isvc.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{
 		MinReplicas: 2, MaxReplicas: 8, PrometheusAddress: "https://prometheus.monitoring.svc:9090",
 		PrometheusTriggerAuthentication: "prometheus-ca",
-		QueueTargetAverage: 1, KVCacheTarget: 0.75, TTFTTargetSeconds: 1.5,
+		QueueTargetAverage:              1, KVCacheTarget: 0.75, TTFTTargetSeconds: 1.5,
 	}
 	isvc.Spec.WeightLoadTimeSeconds = 420
 
