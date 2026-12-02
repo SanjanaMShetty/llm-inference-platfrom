@@ -226,6 +226,17 @@ func prometheusTrigger(address, query, threshold, metricType string) map[string]
 }
 
 func (r *InferenceServiceReconciler) deleteScaledObject(ctx context.Context, isvc *v1alpha1.InferenceService) error {
+	// The KEDA API is optional. Without a mapper we cannot establish that the
+	// resource exists, so avoid sending a delete request on every reconcile.
+	if r.RESTMapper == nil {
+		return nil
+	}
+	if err := r.scaledObjectMappingError(); err != nil {
+		if isKEDAMissing(err) {
+			return nil
+		}
+		return err
+	}
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(schema.GroupVersionKind{Group: kedaGroup, Version: "v1alpha1", Kind: kedaKind})
 	obj.SetName(isvc.Name)

@@ -6,10 +6,25 @@ import html
 import sys
 from pathlib import Path
 
+RAW_DIR = Path(__file__).resolve().parent / "raw"
+
+
+def raw_file(value: str) -> Path:
+    """Resolve an input/output file only when it stays inside the raw folder."""
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = Path.cwd() / candidate
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(RAW_DIR.resolve())
+    except ValueError as exc:
+        raise SystemExit("input and output files must be inside experiments/m4-autoscaling/raw") from exc
+    return resolved
+
 
 def main() -> None:
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("raw/queue-replicas-ttft.csv")
-    target = Path(sys.argv[2]) if len(sys.argv) > 2 else source.with_suffix(".svg")
+    source = raw_file(sys.argv[1]) if len(sys.argv) > 1 else RAW_DIR / "queue-replicas-ttft.csv"
+    target = raw_file(sys.argv[2]) if len(sys.argv) > 2 else source.with_suffix(".svg")
     with source.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     if len(rows) < 2:

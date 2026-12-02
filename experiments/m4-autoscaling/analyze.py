@@ -7,14 +7,29 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+RAW_DIR = Path(__file__).resolve().parent / "raw"
+
+
+def raw_file(value: str) -> Path:
+    """Resolve a CLI file only when it stays inside the experiment raw folder."""
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = Path.cwd() / candidate
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(RAW_DIR.resolve())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("input files must be inside experiments/m4-autoscaling/raw") from exc
+    return resolved
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("csv", nargs="?", default="raw/queue-replicas-ttft.csv")
+    parser.add_argument("csv", nargs="?", default=str(RAW_DIR / "queue-replicas-ttft.csv"), type=raw_file)
     parser.add_argument("--replica-hour-cost", type=float, default=0.0,
                         help="optional estimated cost for one replica-hour")
-    parser.add_argument("--pods-json", help="kubectl pod JSON captured by the kind ramp")
-    parser.add_argument("--start-utc", help="UTC timestamp captured before the load job was created")
+    parser.add_argument("--pods-json", type=raw_file, help="kubectl pod JSON captured by the kind ramp")
+    parser.add_argument("--start-utc", type=raw_file, help="UTC timestamp captured before the load job was created")
     args = parser.parse_args()
     with Path(args.csv).open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
@@ -59,8 +74,8 @@ def main() -> None:
         print("cost_basis: estimate from supplied per-replica-hour rate; not billing data")
 
     if args.pods_json and args.start_utc:
-        start = datetime.fromisoformat(Path(args.start_utc).read_text(encoding="utf-8").strip().replace("Z", "+00:00"))
-        pods = json.loads(Path(args.pods_json).read_text(encoding="utf-8")).get("items", [])
+        start = datetime.fromisoformat(args.start_utc.read_text(encoding="utf-8").strip().replace("Z", "+00:00"))
+        pods = json.loads(args.pods_json.read_text(encoding="utf-8")).get("items", [])
         candidates = []
         for pod in pods:
             metadata = pod.get("metadata", {})

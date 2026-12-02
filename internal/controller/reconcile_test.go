@@ -76,7 +76,8 @@ func TestReconcileCreatesOwnedDeploymentAndService(t *testing.T) {
 	}
 
 	// Service points at the named port.
-	if len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Port != 80 || svc.Spec.Ports[0].TargetPort.String() != portName {
+	if len(svc.Spec.Ports) != 2 || svc.Spec.Ports[0].Name != portName || svc.Spec.Ports[0].Port != 80 || svc.Spec.Ports[0].TargetPort.String() != portName ||
+		svc.Spec.Ports[1].Name != "metrics" || svc.Spec.Ports[1].Port != 9090 || svc.Spec.Ports[1].TargetPort.String() != portName {
 		t.Errorf("service ports = %+v", svc.Spec.Ports)
 	}
 
