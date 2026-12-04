@@ -347,7 +347,7 @@ func TestQueueGauges(t *testing.T) {
 	eventually(t, 2*time.Second, "one request waiting", func() bool {
 		return metricValue(t, ts.URL, "vllm:num_requests_waiting") == 1
 	})
-	if got := metricValue(t, ts.URL, "vllm:gpu_cache_usage_perc"); got != 1 {
+	if got := metricValue(t, ts.URL, "vllm:kv_cache_usage_perc"); got != 1 {
 		t.Errorf("cache usage = %v, want 1 with the only slot busy", got)
 	}
 
@@ -358,6 +358,29 @@ func TestQueueGauges(t *testing.T) {
 	})
 	if got := metricValue(t, ts.URL, "fakebackend_requests_total"); got != 2 {
 		t.Errorf("requests_total = %v, want 2", got)
+	}
+}
+
+func TestTTFTMetricUsesVLLMV1HistogramContract(t *testing.T) {
+	cfg := baseConfig()
+	cfg.FirstTokenDelay = 40 * time.Millisecond
+	ts := newTestServer(t, cfg)
+	resp, err := post(context.Background(), ts.URL, chatBody(false, 1, false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := metricValue(t, ts.URL, "vllm:time_to_first_token_seconds_count"); got != 1 {
+		t.Fatalf("TTFT sample count = %v, want 1", got)
+	}
+	if got := metricValue(t, ts.URL, "vllm:time_to_first_token_seconds_bucket{le=\"+Inf\"}"); got != 1 {
+		t.Fatalf("TTFT +Inf bucket = %v, want 1", got)
+	}
+	if got := metricValue(t, ts.URL, "vllm:time_to_first_token_seconds_bucket{le=\"4\"}"); got != 1 {
+		t.Fatalf("TTFT 4-second bucket = %v, want 1", got)
+	}
+	if got := metricValue(t, ts.URL, "vllm:kv_cache_usage_perc"); got != 0 {
+		t.Fatalf("KV cache usage = %v, want 0 while idle", got)
 	}
 }
 

@@ -1,0 +1,22 @@
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata:
+  name: demo-autoscale
+  namespace: m4
+spec:
+  model: fake-llm
+  backend: fake
+  image: fakebackend:dev
+  classification: Internal
+  weightLoadTimeSeconds: 60
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 3
+    prometheusAddress: https://prometheus-operated.monitoring.svc:9090
+    prometheusTriggerAuthentication: m4-prometheus-ca
+    queueTargetAverage: 1
+    kvCacheTarget: 0.8
+    ttftTargetSeconds: 2
+  extraArgs:
+    - -first-token-delay=300ms
+    - -max-concurrency=4

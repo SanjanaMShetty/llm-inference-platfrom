@@ -12,6 +12,7 @@ import (
 type backendProfile struct {
 	port       int32
 	healthPath string
+	metrics    bool
 	args       func(spec *v1alpha1.InferenceServiceSpec) []string
 	env        func(spec *v1alpha1.InferenceServiceSpec) []corev1.EnvVar
 }
@@ -22,6 +23,7 @@ func profileFor(b v1alpha1.Backend) (backendProfile, error) {
 		return backendProfile{
 			port:       8000,
 			healthPath: "/healthz",
+			metrics:    true,
 			args:       func(*v1alpha1.InferenceServiceSpec) []string { return nil },
 			env: func(spec *v1alpha1.InferenceServiceSpec) []corev1.EnvVar {
 				return []corev1.EnvVar{{Name: "FAKE_MODEL", Value: spec.Model}}
@@ -32,6 +34,7 @@ func profileFor(b v1alpha1.Backend) (backendProfile, error) {
 		return backendProfile{
 			port:       8000,
 			healthPath: "/health",
+			metrics:    true,
 			// ASSUMPTION: the image's entrypoint is `vllm serve`, which takes the
 			// model as its first argument. Verify against the vLLM image version you
 			// pin (milestones M2 and M8); extraArgs lets you adjust without a code change.

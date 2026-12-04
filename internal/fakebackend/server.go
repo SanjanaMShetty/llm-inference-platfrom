@@ -44,6 +44,9 @@ type Server struct {
 	requestsTotal atomic.Int64
 	tokensTotal   atomic.Int64
 	disconnects   atomic.Int64
+	ttftBuckets   [len(ttftBucketBounds)]atomic.Int64
+	ttftSumNanos  atomic.Int64
+	ttftCount     atomic.Int64
 }
 
 // New validates cfg and returns a Server. A nil logger discards logs.
@@ -108,6 +111,7 @@ type callParams struct {
 	promptTokens int
 	maxTokens    int
 	includeUsage bool
+	acceptedAt   time.Time
 	opts         options
 }
 
@@ -196,6 +200,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		promptTokens: req.promptTokens(),
 		maxTokens:    maxTokens,
 		includeUsage: req.StreamOptions != nil && req.StreamOptions.IncludeUsage,
+		acceptedAt:   time.Now(),
 		opts:         opts,
 	}
 
@@ -294,6 +299,9 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, p callParam
 			s.disconnects.Add(1)
 			return
 		}
+		if i == 0 {
+			s.recordTTFT(time.Since(p.acceptedAt))
+		}
 		s.tokensTotal.Add(1)
 		emitted++
 	}
@@ -331,6 +339,7 @@ func (s *Server) serveBlocking(w http.ResponseWriter, r *http.Request, p callPar
 		s.disconnects.Add(1)
 		return
 	}
+	s.recordTTFT(time.Since(p.acceptedAt) - time.Duration(p.maxTokens-1)*p.opts.interval())
 	var content strings.Builder
 	for i := 0; i < p.maxTokens; i++ {
 		content.WriteString(tokenText(i))

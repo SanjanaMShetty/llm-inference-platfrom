@@ -38,7 +38,7 @@ grep -q '^data: \[DONE\]' <<<"$STREAM" || fail "stream did not end with [DONE]"
 echo "ok   streaming chat completion (5 tokens, ends with [DONE])"
 
 METRICS="$(curl -fsS "${BASE}/metrics")"
-for name in vllm:num_requests_running vllm:num_requests_waiting vllm:gpu_cache_usage_perc fakebackend_requests_total; do
+for name in vllm:num_requests_running vllm:num_requests_waiting vllm:kv_cache_usage_perc fakebackend_requests_total; do
   grep -q "^${name} " <<<"$METRICS" || fail "metric ${name} missing"
 done
 echo "ok   /metrics exposes queue gauges"

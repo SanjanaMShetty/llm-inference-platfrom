@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: m4-prometheus
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: m4-prometheus
+rules:
+  - apiGroups: [""]
+    resources: [services, endpoints, pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: m4-prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: m4-prometheus
+subjects:
+  - kind: ServiceAccount
+    name: m4-prometheus
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: m4-prometheus
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+      evaluation_interval: 5s
+    scrape_configs:
+      - job_name: llm-inference-services
+        kubernetes_sd_configs:
+          - role: endpoints
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: metrics
+          - source_labels: [__meta_kubernetes_service_label_llm_platform_io_inference_service]
+            action: keep
+            regex: .+
+          - source_labels: [__meta_kubernetes_service_label_llm_platform_io_inference_service]
+            target_label: llm_platform_io_inference_service
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+  web.yml: |
+    tls_server_config:
+      cert_file: /etc/prometheus/tls/tls.crt
+      key_file: /etc/prometheus/tls/tls.key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus-operated
+  namespace: monitoring
+spec:
+  selector:
+    app.kubernetes.io/name: m4-prometheus
+  ports:
+    - name: web
+      port: 9090
+      targetPort: web
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: m4-prometheus
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: m4-prometheus
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: m4-prometheus
+    spec:
+      serviceAccountName: m4-prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 1Gi
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --web.config.file=/etc/prometheus/web.yml
+            - --storage.tsdb.path=/prometheus
+            - --web.enable-lifecycle
+          ports:
+            - name: web
+              containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: tls
+              mountPath: /etc/prometheus/tls
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: m4-prometheus
+        - name: tls
+          secret:
+            secretName: m4-prometheus-server-tls

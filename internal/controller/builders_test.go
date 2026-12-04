@@ -208,8 +208,20 @@ func TestServiceSelectsPodsAndExposesNamedPort(t *testing.T) {
 	if p.Port != 80 || p.TargetPort != intstr.FromString(portName) {
 		t.Errorf("port = %+v, want 80 -> %s", p, portName)
 	}
+	if len(svc.Spec.Ports) != 2 || svc.Spec.Ports[1].Name != "metrics" || svc.Spec.Ports[1].Port != metricsPort || svc.Spec.Ports[1].TargetPort != intstr.FromString(portName) {
+		t.Errorf("metrics port = %+v, want named metrics port %d -> %s", svc.Spec.Ports, metricsPort, portName)
+	}
 	if svc.Name != "demo" || svc.Namespace != "ns" {
 		t.Errorf("service identity = %s/%s", svc.Namespace, svc.Name)
+	}
+}
+
+func TestServiceDoesNotAdvertiseUnverifiedOllamaMetrics(t *testing.T) {
+	isvc := testISVC()
+	isvc.Spec.Backend = v1alpha1.BackendOllama
+	svc := buildService(isvc)
+	if len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Name != portName {
+		t.Fatalf("Ollama Service ports = %+v, want only the inference API port", svc.Spec.Ports)
 	}
 }
 

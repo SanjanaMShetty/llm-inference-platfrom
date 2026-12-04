@@ -58,10 +58,11 @@ type health struct {
 
 // observation is everything the status is computed from.
 type observation struct {
-	dep      *appsv1.Deployment
-	pods     []corev1.Pod
-	pvc      *corev1.PersistentVolumeClaim
-	applyErr error
+	dep         *appsv1.Deployment
+	pods        []corev1.Pod
+	pvc         *corev1.PersistentVolumeClaim
+	applyErr    error
+	autoscaling metav1.Condition
 }
 
 // evaluate turns observed cluster state into a phase. It is a pure function so it
@@ -255,6 +256,20 @@ func buildStatus(old v1alpha1.InferenceServiceStatus, isvc *v1alpha1.InferenceSe
 	} else {
 		meta.RemoveStatusCondition(&st.Conditions, v1alpha1.ConditionModelCacheReady)
 	}
+	autoscaling := obs.autoscaling
+	if autoscaling.Type == "" {
+		autoscaling = metav1.Condition{
+			Type:    v1alpha1.ConditionAutoscaling,
+			Status:  metav1.ConditionUnknown,
+			Reason:  "NotObserved",
+			Message: "the operator has not observed an autoscaler for this service",
+		}
+	}
+	autoscaling.Type = v1alpha1.ConditionAutoscaling
+	autoscaling.ObservedGeneration = gen
+	autoscaling.Reason = sanitizeReason(autoscaling.Reason)
+	autoscaling.Message = truncate(autoscaling.Message)
+	meta.SetStatusCondition(&st.Conditions, autoscaling)
 	return st
 }
 

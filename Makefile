@@ -1,6 +1,7 @@
 SHELL := /usr/bin/env bash
 
 CLUSTER_NAME   ?= llm-platform
+M4_CLUSTER_NAME ?= llm-platform-m4
 NAMESPACE      ?= llm-platform
 IMAGE          ?= fakebackend:dev
 OPERATOR_IMAGE ?= llm-platform-operator:dev
@@ -24,7 +25,7 @@ KIND_KUBECONFIG := $(LOCALBIN)/kind.kubeconfig
 ENVTEST_ASSETS   = KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)"
 
 .DEFAULT_GOAL := help
-.PHONY: help deps build test test-unit test-run cover vet fmt fmt-check lint check generate manifests verify-generated sync-chart-crds chart-lint m3-e2e \
+.PHONY: help deps build test test-unit test-run cover vet fmt fmt-check lint check generate manifests verify-generated sync-chart-crds chart-lint m3-e2e m4-e2e \
 	run-fake image cluster load-image deploy smoke undeploy install-crds uninstall-crds run-operator \
 	operator-image operator-deploy operator-undeploy e2e measure-ready \
 	preloader-image preloader-load test-cache e2e-m2 measure-cache clean
@@ -54,7 +55,7 @@ generate: $(CONTROLLER_GEN) ## Regenerate deepcopy code from the API types
 	$(CONTROLLER_GEN) object:headerFile=hack/boilerplate.go.txt paths=./api/...
 
 manifests: $(CONTROLLER_GEN) ## Regenerate the CRD and RBAC from Go markers
-	$(CONTROLLER_GEN) rbac:roleName=llm-platform-operator-role crd paths=./... output:crd:artifacts:config=config/crd/bases output:rbac:artifacts:config=config/rbac
+	$(CONTROLLER_GEN) rbac:roleName=llm-platform-operator-role crd:allowDangerousTypes=true paths=./... output:crd:artifacts:config=config/crd/bases output:rbac:artifacts:config=config/rbac
 
 verify-generated: generate manifests sync-chart-crds ## Fail if generated files are out of date (CI runs this)
 	@git diff --exit-code -- api config/crd config/rbac charts/llm-inference-platform/crds || { echo "generated files are out of date: run 'make generate manifests' and commit"; exit 1; }
@@ -171,6 +172,9 @@ chart-lint: ## Lint and render the Helm chart with default and monitoring values
 
 m3-e2e: ## Exercise Helm install, operator readiness, metrics, and uninstall in kind
 	CLUSTER_NAME=$(CLUSTER_NAME) ./hack/e2e-m3.sh
+
+m4-e2e: ## Exercise KEDA autoscaling on a synthetic load ramp in kind
+	CLUSTER_NAME=$(M4_CLUSTER_NAME) bash ./hack/e2e-m4.sh
 
 clean: ## Delete the kind cluster and local build output
 	-kind delete cluster --name $(CLUSTER_NAME)
