@@ -10,6 +10,8 @@ Each directory contains:
 - `raw/`: unprocessed output (probe logs, metric dumps, CSVs). Commit these.
 - Any script used to turn raw data into the numbers in the README.
 
+- [M5 gateway validation](m5-gateway-validation/README.md): local behavior and fake-backend benchmark evidence.
+
 ## Rules
 
 - Record the environment with every number. A number without hardware and version

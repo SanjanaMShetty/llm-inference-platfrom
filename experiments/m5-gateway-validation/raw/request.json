@@ -1,0 +1,1 @@
+{"model":"fake-llm","messages":[{"role":"user","content":"benchmark request"}],"stream":true,"max_tokens":8,"gateway_requirements":{"classification":1,"latencyBudgetMs":1000,"capabilities":["chat","streaming"]}}

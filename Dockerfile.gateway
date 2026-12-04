@@ -1,0 +1,12 @@
+FROM golang:1.26 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gateway ./cmd/gateway
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/gateway /gateway
+COPY config/gateway.example.json /etc/llm-platform/gateway.json
+EXPOSE 8080
+USER 65532:65532
+ENTRYPOINT ["/gateway", "-config", "/etc/llm-platform/gateway.json"]

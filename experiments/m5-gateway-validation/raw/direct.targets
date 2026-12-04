@@ -1,0 +1,4 @@
+POST http://127.0.0.1:18000/v1/chat/completions
+Content-Type: application/json
+@experiments/m5-gateway-validation/raw/request.json
+
