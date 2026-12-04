@@ -1,0 +1,60 @@
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"inference.llmplatform.dev/v1alpha1","kind":"InferenceService","metadata":{"annotations":{},"name":"demo-autoscale","namespace":"m4"},"spec":{"autoscaling":{"kvCacheTarget":0.8,"maxReplicas":3,"minReplicas":1,"prometheusAddress":"https://prometheus-operated.monitoring.svc:9090","prometheusTriggerAuthentication":"m4-prometheus-ca","queueTargetAverage":1,"ttftTargetSeconds":2},"backend":"fake","classification":"Internal","extraArgs":["-first-token-delay=300ms","-max-concurrency=4"],"image":"fakebackend:dev","model":"fake-llm","weightLoadTimeSeconds":30}}
+  creationTimestamp: "2026-12-02T07:48:04Z"
+  generation: 1
+  name: demo-autoscale
+  namespace: m4
+  resourceVersion: "1897"
+  uid: 34967438-f523-4b0c-9eb5-36c3860a5f5d
+spec:
+  autoscaling:
+    kvCacheTarget: 0.8
+    maxReplicas: 3
+    minReplicas: 1
+    prometheusAddress: https://prometheus-operated.monitoring.svc:9090
+    prometheusTriggerAuthentication: m4-prometheus-ca
+    queueTargetAverage: 1
+    ttftTargetSeconds: 2
+  backend: fake
+  classification: Internal
+  extraArgs:
+  - -first-token-delay=300ms
+  - -max-concurrency=4
+  image: fakebackend:dev
+  model: fake-llm
+  weightLoadTimeSeconds: 30
+status:
+  conditions:
+  - lastTransitionTime: "2026-12-02T07:48:05Z"
+    message: the Deployment and Service match the spec
+    observedGeneration: 1
+    reason: ApplySucceeded
+    status: "True"
+    type: Reconciled
+  - lastTransitionTime: "2026-12-02T07:48:10Z"
+    message: 3/3 replicas ready
+    observedGeneration: 1
+    reason: Available
+    status: "True"
+    type: Ready
+  - lastTransitionTime: "2026-12-02T07:48:10Z"
+    message: 3/3 replicas ready
+    observedGeneration: 1
+    reason: MinimumReplicasAvailable
+    status: "True"
+    type: Available
+  - lastTransitionTime: "2026-12-02T07:48:40Z"
+    message: ScaledObject is defined correctly and is ready for scaling
+    observedGeneration: 1
+    reason: ScaledObjectReady
+    status: "True"
+    type: Autoscaling
+  endpoint: http://demo-autoscale.m4.svc:80
+  observedGeneration: 1
+  phase: Ready
+  readyReplicas: 3
+  replicas: 3

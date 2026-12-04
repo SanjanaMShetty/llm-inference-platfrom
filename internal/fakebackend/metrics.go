@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-var ttftBucketBounds = [...]float64{0.1, 0.25, 0.5, 1, 2}
+// Keep buckets above the M4 two-second target so histogram_quantile can report
+// when p95 exceeds the target instead of capping the result at 2 seconds.
+var ttftBucketBounds = [...]float64{0.1, 0.25, 0.5, 1, 2, 4, 8}
 
 func (s *Server) recordTTFT(d time.Duration) {
 	if d < 0 {

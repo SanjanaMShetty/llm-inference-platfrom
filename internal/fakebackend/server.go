@@ -44,7 +44,7 @@ type Server struct {
 	requestsTotal atomic.Int64
 	tokensTotal   atomic.Int64
 	disconnects   atomic.Int64
-	ttftBuckets   [5]atomic.Int64
+	ttftBuckets   [len(ttftBucketBounds)]atomic.Int64
 	ttftSumNanos  atomic.Int64
 	ttftCount     atomic.Int64
 }

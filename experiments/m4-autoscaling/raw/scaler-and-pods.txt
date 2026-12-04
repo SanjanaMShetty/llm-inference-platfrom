@@ -1,0 +1,11 @@
+NAME                                  SCALETARGETKIND      SCALETARGETNAME   MIN   MAX   READY   ACTIVE   FALLBACK   PAUSED   TRIGGERS     AUTHENTICATIONS    AGE
+scaledobject.keda.sh/demo-autoscale   apps/v1.Deployment   demo-autoscale    1     3     True    True     False      False    prometheus   m4-prometheus-ca   2m3s
+
+NAME                                                          REFERENCE                   TARGETS                          MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/keda-hpa-demo-autoscale   Deployment/demo-autoscale   17/1 (avg), 1/800m + 1 more...   1         3         3          2m3s
+
+NAME                                  READY   STATUS      RESTARTS   AGE    IP            NODE                     NOMINATED NODE   READINESS GATES
+pod/demo-autoscale-745d497fc7-2b9zp   1/1     Running     0          62s    10.244.1.10   llm-platform-m4-worker   <none>           <none>
+pod/demo-autoscale-745d497fc7-vg6dt   1/1     Running     0          2m3s   10.244.1.7    llm-platform-m4-worker   <none>           <none>
+pod/demo-autoscale-745d497fc7-vl8rs   1/1     Running     0          77s    10.244.1.9    llm-platform-m4-worker   <none>           <none>
+pod/m4-ramp-4vlm7                     0/1     Completed   0          110s   10.244.1.8    llm-platform-m4-worker   <none>           <none>

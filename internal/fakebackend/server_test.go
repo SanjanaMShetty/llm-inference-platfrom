@@ -376,6 +376,9 @@ func TestTTFTMetricUsesVLLMV1HistogramContract(t *testing.T) {
 	if got := metricValue(t, ts.URL, "vllm:time_to_first_token_seconds_bucket{le=\"+Inf\"}"); got != 1 {
 		t.Fatalf("TTFT +Inf bucket = %v, want 1", got)
 	}
+	if got := metricValue(t, ts.URL, "vllm:time_to_first_token_seconds_bucket{le=\"4\"}"); got != 1 {
+		t.Fatalf("TTFT 4-second bucket = %v, want 1", got)
+	}
 	if got := metricValue(t, ts.URL, "vllm:kv_cache_usage_perc"); got != 0 {
 		t.Fatalf("KV cache usage = %v, want 0 while idle", got)
 	}

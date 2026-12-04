@@ -1,0 +1,15 @@
+captured_at: 2026-12-02T07:48:16Z
+git_commit:  5016a82
+git_dirty:   yes
+os:          Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+cpu:         Intel(R) Core(TM) Ultra 5 125H
+cpu_count:   18
+go:          go version go1.27.4 linux/amd64
+docker:      Docker version 29.7.2, build a7dcaa6
+kind:        kind v0.33.0 go1.27.4 linux/amd64
+kubectl:     Client Version: v1.37.1
+keda_chart: 2.21.0
+prometheus_image: prom/prometheus:v3.5.0
+NAME                            STATUS   ROLES           AGE     VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                       KERNEL-VERSION                              CONTAINER-RUNTIME
+llm-platform-m4-control-plane   Ready    control-plane   6m50s   v1.37.0   172.18.0.8    <none>        Debian GNU/Linux 13 (trixie)   6.18.58.1-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+llm-platform-m4-worker          Ready    <none>          6m35s   v1.37.0   172.18.0.7    <none>        Debian GNU/Linux 13 (trixie)   6.18.58.1-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
