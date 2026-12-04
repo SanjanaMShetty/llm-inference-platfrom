@@ -26,6 +26,7 @@ spec:
       labels:
         app: llm-gateway
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: gateway
           image: llm-platform-gateway:dev
@@ -63,6 +64,7 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+              ephemeral-storage: 128Mi
             limits:
               cpu: "1"
               memory: 512Mi

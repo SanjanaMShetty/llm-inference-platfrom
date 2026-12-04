@@ -75,7 +75,7 @@ func (r *redisStore) putCache(ctx context.Context, key string, b []byte, ttl tim
 	const script = "redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2]); redis.call('ZADD', KEYS[2], ARGV[4], KEYS[1]); redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[4] - ARGV[2]); while redis.call('ZCARD', KEYS[2]) > tonumber(ARGV[3]) do local old = redis.call('ZRANGE', KEYS[2], 0, 0)[1]; if not old then break end; redis.call('DEL', old); redis.call('ZREM', KEYS[2], old) end; redis.call('PEXPIRE', KEYS[2], ARGV[2]); return 1"
 	return r.client.Eval(ctx, script, []string{key, "gateway:cache:index"}, b, ttl.Milliseconds(), maxEntries, time.Now().UnixMilli()).Err()
 }
-func (r *redisStore) ledger(ctx context.Context, tenant string, tokens int64, latency time.Duration, ttftMS float64, cost float64) error {
+func (r *redisStore) ledger(ctx context.Context, tenant string, tokens int64, latency time.Duration, ttftMS, cost float64) error {
 	k := "ledger:" + tenantKey(tenant) + ":" + time.Now().UTC().Format("2006010215")
 	p := r.client.Pipeline()
 	p.HIncrBy(ctx, k, "tokens", tokens)

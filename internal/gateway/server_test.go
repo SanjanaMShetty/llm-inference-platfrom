@@ -40,43 +40,12 @@ func newGatewayFixture(t *testing.T, fixtures []backendFixture, policies map[str
 	redis := miniredis.RunT(t)
 	backends := make([]Backend, 0, len(fixtures))
 	calls := make([]*atomic.Int64, 0, len(fixtures))
-	var backendServers []*httptest.Server
-	for i, fixture := range fixtures {
-		count := &atomic.Int64{}
-		calls = append(calls, count)
-		backendServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/health" {
-				if fixture.healthStatus != 0 && fixture.healthStatus != http.StatusOK {
-					http.Error(w, "unhealthy", fixture.healthStatus)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				reportedIdentity := fixture.identity
-				if fixture.healthIdentity != "" {
-					reportedIdentity = fixture.healthIdentity
-				}
-				json.NewEncoder(w).Encode(map[string]string{"identity": reportedIdentity, "generation": fixture.generation})
-				return
-			}
-			count.Add(1)
-			if fixture.handler != nil {
-				fixture.handler(w, r)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"id":      "fixture-response",
-				"choices": []any{map[string]any{"message": map[string]string{"content": "fixture-answer"}}},
-				"usage":   map[string]int64{"total_tokens": 3},
-			})
-		}))
+	backendServers := make([]*httptest.Server, 0, len(fixtures))
+	for index, fixture := range fixtures {
+		backend, callsCount, backendServer := makeFixtureBackend(index, fixture)
+		backends = append(backends, backend)
+		calls = append(calls, callsCount)
 		backendServers = append(backendServers, backendServer)
-		backends = append(backends, Backend{
-			Name: fmt.Sprintf("backend-%d", i), Model: fixture.model, URL: backendServer.URL,
-			Identity: fixture.identity, Generation: fixture.generation,
-			Classification: fixture.classification, Capabilities: fixture.capabilities,
-			LatencyMS: 100, HourlyCost: 0.12, SupportsPrefixSalt: fixture.supportsPrefixSalt,
-		})
 	}
 	t.Cleanup(func() {
 		for _, backendServer := range backendServers {
@@ -95,26 +64,76 @@ func newGatewayFixture(t *testing.T, fixtures []backendFixture, policies map[str
 	}
 	t.Cleanup(func() { _ = server.Close() })
 	server.checkBackends(context.Background())
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		allObserved := true
-		for _, backend := range backends {
-			if server.health.get(backend.Name).observed.IsZero() {
-				allObserved = false
-				break
-			}
-		}
-		if allObserved {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("backend health probes did not complete")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	awaitBackendHealth(t, server, backends)
 	endpoint := httptest.NewServer(server.Handler())
 	t.Cleanup(endpoint.Close)
 	return &gatewayFixture{server: server, endpoint: endpoint, redis: redis, backendCalls: calls}
+}
+
+func makeFixtureBackend(index int, fixture backendFixture) (Backend, *atomic.Int64, *httptest.Server) {
+	count := &atomic.Int64{}
+	backendServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			writeFixtureHealth(w, fixture)
+			return
+		}
+		count.Add(1)
+		if fixture.handler != nil {
+			fixture.handler(w, r)
+			return
+		}
+		writeFixtureResponse(w)
+	}))
+	backend := Backend{
+		Name: fmt.Sprintf("backend-%d", index), Model: fixture.model, URL: backendServer.URL,
+		Identity: fixture.identity, Generation: fixture.generation,
+		Classification: fixture.classification, Capabilities: fixture.capabilities,
+		LatencyMS: 100, HourlyCost: 0.12, SupportsPrefixSalt: fixture.supportsPrefixSalt,
+	}
+	return backend, count, backendServer
+}
+
+func writeFixtureHealth(w http.ResponseWriter, fixture backendFixture) {
+	if fixture.healthStatus != 0 && fixture.healthStatus != http.StatusOK {
+		http.Error(w, "unhealthy", fixture.healthStatus)
+		return
+	}
+	identity := fixture.identity
+	if fixture.healthIdentity != "" {
+		identity = fixture.healthIdentity
+	}
+	w.Header().Set(contentTypeHeader, contentTypeJSON)
+	_ = json.NewEncoder(w).Encode(map[string]string{"identity": identity, "generation": fixture.generation})
+}
+
+func writeFixtureResponse(w http.ResponseWriter) {
+	w.Header().Set(contentTypeHeader, contentTypeJSON)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id":      "fixture-response",
+		"choices": []any{map[string]any{"message": map[string]string{"content": "fixture-answer"}}},
+		"usage":   map[string]int64{"total_tokens": 3},
+	})
+}
+
+func awaitBackendHealth(t *testing.T, server *Server, backends []Backend) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if allBackendsObserved(server, backends) {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("backend health probes did not complete")
+}
+
+func allBackendsObserved(server *Server, backends []Backend) bool {
+	for _, backend := range backends {
+		if server.health.get(backend.Name).observed.IsZero() {
+			return false
+		}
+	}
+	return true
 }
 
 func standardPolicies() map[string]TenantPolicy {

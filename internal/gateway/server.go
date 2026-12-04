@@ -32,6 +32,29 @@ type requestMeta struct {
 	LatencyBudgetMS int      `json:"latencyBudgetMs"`
 }
 
+const (
+	contentTypeHeader = "Content-Type"
+	contentTypeJSON   = "application/json"
+)
+
+type inferenceRequest struct {
+	tenant    string
+	policy    TenantPolicy
+	body      map[string]any
+	model     string
+	meta      requestMeta
+	backend   *Backend
+	maxTokens int64
+	stream    bool
+	cacheKey  string
+}
+
+type streamResult struct {
+	tokens     int64
+	firstToken time.Duration
+	done       bool
+}
+
 func New(c Config, logger *slog.Logger) (*Server, error) {
 	if err := ValidateConfig(&c); err != nil {
 		return nil, err
@@ -101,148 +124,217 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	request, ok := s.parseInferenceRequest(w, r)
+	if !ok {
+		return
+	}
+	s.handleInference(w, r, request)
+}
+
+func (s *Server) parseInferenceRequest(w http.ResponseWriter, r *http.Request) (inferenceRequest, bool) {
 	id, ok := authenticate(&s.cfg, bearerToken(r.Header.Get("Authorization")))
 	if !ok {
-		http.Error(w, "unauthorized", 401)
-		return
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return inferenceRequest{}, false
+	}
+	body, ok := readInferenceBody(w, r)
+	if !ok {
+		return inferenceRequest{}, false
 	}
 	policy := s.cfg.Tenants[id.tenant]
-	raw, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
-	if e != nil {
-		http.Error(w, "request too large", 413)
-		return
-	}
-	var body map[string]any
-	if json.Unmarshal(raw, &body) != nil {
-		http.Error(w, "invalid JSON", 400)
-		return
-	}
 	model, _ := body["model"].(string)
 	if !contains(policy.AllowedModels, model) {
-		http.Error(w, "model not allowed", 403)
-		return
+		http.Error(w, "model not allowed", http.StatusForbidden)
+		return inferenceRequest{}, false
 	}
-	meta := requestMeta{}
-	if m, ok := body["gateway_requirements"].(map[string]any); ok {
-		meta.Classification = int(number(m["classification"]))
-		meta.LatencyBudgetMS = int(number(m["latencyBudgetMs"]))
-		if xs, ok := m["capabilities"].([]any); ok {
-			for _, x := range xs {
-				if v, ok := x.(string); ok {
-					meta.Capabilities = append(meta.Capabilities, v)
-				}
-			}
-		}
-	}
+	meta := parseRequestMeta(body)
 	if meta.Classification > policy.MaxClassification {
-		http.Error(w, "classification exceeds tenant policy", 403)
-		return
+		http.Error(w, "classification exceeds tenant policy", http.StatusForbidden)
+		return inferenceRequest{}, false
 	}
 	backend := s.route(model, meta)
 	if backend == nil {
-		http.Error(w, "no healthy backend satisfies policy", 503)
-		return
+		http.Error(w, "no healthy backend satisfies policy", http.StatusServiceUnavailable)
+		return inferenceRequest{}, false
 	}
+	maxTokens := requestTokenLimit(body)
+	if maxTokens > policy.TokenQuotaPerHour {
+		http.Error(w, "token budget exceeds quota", http.StatusTooManyRequests)
+		return inferenceRequest{}, false
+	}
+	stream, _ := body["stream"].(bool)
+	cacheKey := "cache:" + s.cacheKey(id.tenant, meta.Classification, model, body)
+	return inferenceRequest{tenant: id.tenant, policy: policy, body: body, model: model, meta: meta, backend: backend, maxTokens: maxTokens, stream: stream, cacheKey: cacheKey}, true
+}
+
+func readInferenceBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
+	var body map[string]any
+	if json.Unmarshal(raw, &body) != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return nil, false
+	}
+	return body, true
+}
+
+func parseRequestMeta(body map[string]any) requestMeta {
+	var meta requestMeta
+	requirements, ok := body["gateway_requirements"].(map[string]any)
+	if !ok {
+		return meta
+	}
+	meta.Classification = int(number(requirements["classification"]))
+	meta.LatencyBudgetMS = int(number(requirements["latencyBudgetMs"]))
+	capabilities, ok := requirements["capabilities"].([]any)
+	if !ok {
+		return meta
+	}
+	for _, item := range capabilities {
+		if capability, ok := item.(string); ok {
+			meta.Capabilities = append(meta.Capabilities, capability)
+		}
+	}
+	return meta
+}
+
+func requestTokenLimit(body map[string]any) int64 {
 	maxTokens := int64(number(body["max_tokens"]))
 	if maxTokens == 0 {
 		maxTokens = int64(number(body["max_completion_tokens"]))
 	}
 	if maxTokens <= 0 {
-		maxTokens = 256
+		return 256
 	}
-	if maxTokens > policy.TokenQuotaPerHour {
-		http.Error(w, "token budget exceeds quota", 429)
-		return
-	}
-	ctx := r.Context()
-	res, denial, e := s.redis.reserve(ctx, id.tenant, policy, maxTokens, s.cfg.ReservationTTL)
-	if e != nil {
-		s.logger.Error("Redis admission unavailable", "error", e)
-		http.Error(w, "admission service unavailable", 503)
+	return maxTokens
+}
+
+func (s *Server) handleInference(w http.ResponseWriter, r *http.Request, request inferenceRequest) {
+	res, denial, err := s.redis.reserve(r.Context(), request.tenant, request.policy, request.maxTokens, s.cfg.ReservationTTL)
+	if err != nil {
+		s.logger.Error("Redis admission unavailable", "error", err)
+		http.Error(w, "admission service unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if denial != 0 {
-		http.Error(w, "tenant quota exceeded", 429)
+		http.Error(w, "tenant quota exceeded", http.StatusTooManyRequests)
 		return
 	}
 	defer s.release(res)
-	stream, _ := body["stream"].(bool)
-	cacheKey := "cache:" + s.cacheKey(id.tenant, meta.Classification, model, body)
-	if !stream {
-		if cached, e := s.redis.cached(ctx, cacheKey); e == nil && len(cached) > 0 {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Gateway-Cache", "hit")
-			_, _ = w.Write(cached)
-			var v struct {
-				Usage struct {
-					Total int64 `json:"total_tokens"`
-				} `json:"usage"`
-			}
-			_ = json.Unmarshal(cached, &v)
-			s.finishRequest(id.tenant, res, v.Usage.Total, 0, time.Nanosecond, backend.HourlyCost)
-			return
-		}
+	if s.writeCachedResponse(w, r.Context(), request, res) {
+		return
 	}
-	delete(body, "gateway_requirements")
-	if stream {
-		body["stream_options"] = map[string]any{"include_usage": true}
+	s.forwardInference(w, r.Context(), request, res)
+}
+
+func (s *Server) writeCachedResponse(w http.ResponseWriter, ctx context.Context, request inferenceRequest, res reservation) bool {
+	if request.stream {
+		return false
 	}
-	payload, _ := json.Marshal(body)
-	target, e := url.Parse(strings.TrimRight(backend.URL, "/") + "/v1/chat/completions")
-	if e != nil {
-		http.Error(w, "backend URL invalid", 502)
+	cached, err := s.redis.cached(ctx, request.cacheKey)
+	if err != nil || len(cached) == 0 {
+		return false
+	}
+	w.Header().Set(contentTypeHeader, contentTypeJSON)
+	w.Header().Set("X-Gateway-Cache", "hit")
+	_, _ = w.Write(cached)
+	s.finishRequest(request.tenant, res, responseTokenCount(cached), 0, time.Nanosecond, request.backend.HourlyCost)
+	return true
+}
+
+func (s *Server) forwardInference(w http.ResponseWriter, ctx context.Context, request inferenceRequest, res reservation) {
+	payload, target, err := prepareBackendPayload(request)
+	if err != nil {
+		http.Error(w, "backend request could not be prepared", http.StatusBadGateway)
 		return
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	req, e := http.NewRequestWithContext(reqCtx, http.MethodPost, target.String(), bytes.NewReader(payload))
-	if e != nil {
-		http.Error(w, "backend request invalid", 502)
+	backendRequest, err := http.NewRequestWithContext(reqCtx, http.MethodPost, target.String(), bytes.NewReader(payload))
+	if err != nil {
+		http.Error(w, "backend request invalid", http.StatusBadGateway)
 		return
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if backend.SupportsPrefixSalt {
-		req.Header.Set("X-Prefix-Cache-Salt", s.prefixSalt(id.tenant, meta.Classification))
+	backendRequest.Header.Set(contentTypeHeader, contentTypeJSON)
+	if request.backend.SupportsPrefixSalt {
+		backendRequest.Header.Set("X-Prefix-Cache-Salt", s.prefixSalt(request.tenant, request.meta.Classification))
 	}
 	started := time.Now()
-	resp, e := s.client.Do(req)
-	if e != nil {
-		http.Error(w, "backend unavailable", 502)
+	response, err := s.client.Do(backendRequest)
+	if err != nil {
+		http.Error(w, "backend unavailable", http.StatusBadGateway)
 		return
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		w.WriteHeader(502)
-		_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20))
+	defer response.Body.Close()
+	if !successfulResponse(response.StatusCode) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.Copy(w, io.LimitReader(response.Body, 1<<20))
 		return
 	}
-	if stream {
-		tokens, ttft, complete := s.relaySSE(w, resp)
-		if complete {
-			s.finishRequest(id.tenant, res, tokens, float64(ttft.Microseconds())/1000, time.Since(started), backend.HourlyCost)
-		}
+	if request.stream {
+		s.forwardStream(w, response, request, res, started)
 		return
 	}
-	data, e := io.ReadAll(io.LimitReader(resp.Body, int64(s.cfg.CacheMaxBytes)+1))
-	if e != nil {
-		http.Error(w, "backend response failed", 502)
+	s.forwardJSON(w, ctx, response, request, res, started)
+}
+
+func prepareBackendPayload(request inferenceRequest) ([]byte, *url.URL, error) {
+	delete(request.body, "gateway_requirements")
+	if request.stream {
+		request.body["stream_options"] = map[string]any{"include_usage": true}
+	}
+	payload, err := json.Marshal(request.body)
+	if err != nil {
+		return nil, nil, err
+	}
+	target, err := url.Parse(strings.TrimRight(request.backend.URL, "/") + "/v1/chat/completions")
+	if err != nil {
+		return nil, nil, err
+	}
+	return payload, target, nil
+}
+
+func successfulResponse(status int) bool {
+	return status >= http.StatusOK && status < http.StatusMultipleChoices
+}
+
+func (s *Server) forwardStream(w http.ResponseWriter, response *http.Response, request inferenceRequest, res reservation, started time.Time) {
+	tokens, ttft, complete := s.relaySSE(w, response)
+	if complete {
+		s.finishRequest(request.tenant, res, tokens, float64(ttft.Microseconds())/1000, time.Since(started), request.backend.HourlyCost)
+	}
+}
+
+func (s *Server) forwardJSON(w http.ResponseWriter, ctx context.Context, response *http.Response, request inferenceRequest, res reservation, started time.Time) {
+	data, err := io.ReadAll(io.LimitReader(response.Body, int64(s.cfg.CacheMaxBytes)+1))
+	if err != nil {
+		http.Error(w, "backend response failed", http.StatusBadGateway)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(contentTypeHeader, contentTypeJSON)
 	w.Header().Set("X-Gateway-Cache", "miss")
-	w.WriteHeader(resp.StatusCode)
+	w.WriteHeader(response.StatusCode)
 	_, _ = w.Write(data)
-	var v struct {
-		Usage struct {
-			Total int64 `json:"total_tokens"`
-		} `json:"usage"`
+	tokens := responseTokenCount(data)
+	if tokens <= 0 {
+		return
 	}
-	if json.Unmarshal(data, &v) == nil && v.Usage.Total > 0 {
-		if len(data) <= s.cfg.CacheMaxBytes {
-			_ = s.redis.putCache(ctx, cacheKey, data, s.cfg.CacheTTL, s.cfg.CacheMaxEntries)
-		}
-		s.finishRequest(id.tenant, res, v.Usage.Total, 0, time.Since(started), backend.HourlyCost)
+	if len(data) <= s.cfg.CacheMaxBytes {
+		_ = s.redis.putCache(ctx, request.cacheKey, data, s.cfg.CacheTTL, s.cfg.CacheMaxEntries)
 	}
+	s.finishRequest(request.tenant, res, tokens, 0, time.Since(started), request.backend.HourlyCost)
+}
+
+func responseTokenCount(data []byte) int64 {
+	var response map[string]any
+	if json.Unmarshal(data, &response) != nil {
+		return 0
+	}
+	usage, _ := response["usage"].(map[string]any)
+	return int64(number(usage["total_tokens"]))
 }
 func (s *Server) release(res reservation) {
 	c, cancel := context.WithTimeout(context.Background(), 2*time.Second)

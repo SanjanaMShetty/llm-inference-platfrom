@@ -70,6 +70,20 @@ func (h *healthRegistry) get(name string) healthState {
 }
 
 func ValidateConfig(c *Config) error {
+	setConfigDefaults(c)
+	if err := validateCacheSettings(c); err != nil {
+		return err
+	}
+	if err := validateCredentials(c); err != nil {
+		return err
+	}
+	if err := validateTenantPolicies(c); err != nil {
+		return err
+	}
+	return validateBackends(c)
+}
+
+func setConfigDefaults(c *Config) {
 	if c.Listen == "" {
 		c.Listen = ":8080"
 	}
@@ -88,12 +102,19 @@ func ValidateConfig(c *Config) error {
 	if c.CacheMaxEntries == 0 {
 		c.CacheMaxEntries = 10000
 	}
-	if c.CacheMaxEntries < 1 {
-		return errors.New("cache max entries must be positive")
-	}
 	if c.HealthFreshness == 0 {
 		c.HealthFreshness = 15 * time.Second
 	}
+}
+
+func validateCacheSettings(c *Config) error {
+	if c.CacheMaxEntries < 1 {
+		return errors.New("cache max entries must be positive")
+	}
+	return nil
+}
+
+func validateCredentials(c *Config) error {
 	if len(c.Tenants) == 0 || len(c.APIKeys) == 0 {
 		return errors.New("at least one tenant and API key are required")
 	}
@@ -108,25 +129,34 @@ func ValidateConfig(c *Config) error {
 			return fmt.Errorf("API key references unknown tenant %s", tenant)
 		}
 	}
-	for id, p := range c.Tenants {
-		if id == "" || p.MaxConcurrent < 1 || p.RequestsPerMinute < 1 || p.TokenQuotaPerHour < 1 {
+	return nil
+}
+
+func validateTenantPolicies(c *Config) error {
+	for id, policy := range c.Tenants {
+		if id == "" || policy.MaxConcurrent < 1 || policy.RequestsPerMinute < 1 || policy.TokenQuotaPerHour < 1 {
 			return fmt.Errorf("tenant %s has invalid limits", id)
 		}
 	}
-	for _, b := range c.Backends {
-		u, e := url.Parse(b.URL)
-		if e != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
-			return fmt.Errorf("backend %s has invalid URL", b.Name)
-		}
-		if b.Name == "" || b.Model == "" || b.Identity == "" || b.Generation == "" {
-			return fmt.Errorf("backend requires name, model, identity, and generation")
-		}
-	}
+	return nil
+}
+
+func validateBackends(c *Config) error {
 	if len(c.Backends) == 0 {
 		return errors.New("at least one backend is required")
 	}
+	for _, backend := range c.Backends {
+		backendURL, err := url.Parse(backend.URL)
+		if err != nil || (backendURL.Scheme != "http" && backendURL.Scheme != "https") || backendURL.Host == "" {
+			return fmt.Errorf("backend %s has invalid URL", backend.Name)
+		}
+		if backend.Name == "" || backend.Model == "" || backend.Identity == "" || backend.Generation == "" {
+			return errors.New("backend requires name, model, identity, and generation")
+		}
+	}
 	return nil
 }
+
 func authenticate(c *Config, bearer string) (identity, bool) {
 	if bearer == "" {
 		return identity{}, false
