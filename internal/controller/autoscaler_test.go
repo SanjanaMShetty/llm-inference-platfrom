@@ -69,31 +69,41 @@ func assertPrometheusTriggers(t *testing.T, triggers []interface{}) {
 		{"Value", "vllm:time_to_first_token_seconds_bucket"},
 	}
 	for i, trigger := range triggers {
-		m, ok := trigger.(map[string]interface{})
-		if !ok {
-			t.Fatalf("trigger %d has type %T", i, trigger)
-		}
-		metadata, ok := m["metadata"].(map[string]interface{})
-		if !ok {
-			t.Fatalf("trigger %d metadata = %v", i, m["metadata"])
-		}
-		if m["metricType"] != want[i].metricType {
-			t.Errorf("trigger %d metricType = %v, want %s", i, m["metricType"], want[i].metricType)
-		}
-		if query, _ := metadata["query"].(string); !containsString(query, want[i].contains) {
-			t.Errorf("trigger %d query = %q; missing %q", i, query, want[i].contains)
-		}
-		if metadata["serverAddress"] != "https://prometheus.monitoring.svc:9090" {
-			t.Errorf("trigger %d serverAddress = %v", i, metadata["serverAddress"])
-		}
-		if metadata["authModes"] != "tls" {
-			t.Errorf("trigger %d authModes = %v, want tls", i, metadata["authModes"])
-		}
-		authentication, ok := m["authenticationRef"].(map[string]interface{})
-		if !ok || authentication["name"] != "prometheus-ca" {
-			t.Errorf("trigger %d authenticationRef = %v, want prometheus-ca", i, m["authenticationRef"])
-		}
+		assertPrometheusTrigger(t, i, trigger, want[i].metricType, want[i].contains)
 	}
+	assertPrometheusTriggerThresholds(t, triggers)
+}
+
+func assertPrometheusTrigger(t *testing.T, index int, trigger interface{}, metricType, queryFragment string) {
+	t.Helper()
+	m, ok := trigger.(map[string]interface{})
+	if !ok {
+		t.Fatalf("trigger %d has type %T", index, trigger)
+	}
+	metadata, ok := m["metadata"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("trigger %d metadata = %v", index, m["metadata"])
+	}
+	if m["metricType"] != metricType {
+		t.Errorf("trigger %d metricType = %v, want %s", index, m["metricType"], metricType)
+	}
+	if query, _ := metadata["query"].(string); !containsString(query, queryFragment) {
+		t.Errorf("trigger %d query = %q; missing %q", index, query, queryFragment)
+	}
+	if metadata["serverAddress"] != "https://prometheus.monitoring.svc:9090" {
+		t.Errorf("trigger %d serverAddress = %v", index, metadata["serverAddress"])
+	}
+	if metadata["authModes"] != "tls" {
+		t.Errorf("trigger %d authModes = %v, want tls", index, metadata["authModes"])
+	}
+	authentication, ok := m["authenticationRef"].(map[string]interface{})
+	if !ok || authentication["name"] != "prometheus-ca" {
+		t.Errorf("trigger %d authenticationRef = %v, want prometheus-ca", index, m["authenticationRef"])
+	}
+}
+
+func assertPrometheusTriggerThresholds(t *testing.T, triggers []interface{}) {
+	t.Helper()
 	queue := triggers[0].(map[string]interface{})["metadata"].(map[string]interface{})
 	if queue["threshold"] != "1" {
 		t.Errorf("queue threshold = %v, want 1 request per replica", queue["threshold"])

@@ -18,10 +18,12 @@ import (
 )
 
 const (
-	kedaAPIVersion             = "keda.sh/v1alpha1"
-	kedaGroup                  = "keda.sh"
-	kedaKind                   = "ScaledObject"
-	defaultPrometheusAddress   = "http://prometheus-operated.monitoring.svc:9090"
+	kedaAPIVersion = "keda.sh/v1alpha1"
+	kedaGroup      = "keda.sh"
+	kedaKind       = "ScaledObject"
+	// The in-cluster default supports Prometheus installations without TLS.
+	// TLS deployments set prometheusAddress and prometheusTriggerAuthentication.
+	defaultPrometheusAddress   = "http://prometheus-operated.monitoring.svc:9090" //NOSONAR
 	defaultQueueTarget         = int32(1)
 	defaultKVCacheTarget       = 0.8
 	defaultTTFTTargetSeconds   = 2.0
