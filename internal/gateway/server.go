@@ -49,12 +49,6 @@ type inferenceRequest struct {
 	cacheKey  string
 }
 
-type streamResult struct {
-	tokens     int64
-	firstToken time.Duration
-	done       bool
-}
-
 func New(c Config, logger *slog.Logger) (*Server, error) {
 	if err := ValidateConfig(&c); err != nil {
 		return nil, err
@@ -100,7 +94,7 @@ func (s *Server) checkBackends(ctx context.Context) {
 				s.health.set(b.Name, healthState{reason: "health check failed"})
 				return
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			var v struct {
 				Identity   string `json:"identity"`
 				Generation string `json:"generation"`
@@ -268,7 +262,7 @@ func (s *Server) forwardInference(w http.ResponseWriter, ctx context.Context, re
 		http.Error(w, "backend unavailable", http.StatusBadGateway)
 		return
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if !successfulResponse(response.StatusCode) {
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = io.Copy(w, io.LimitReader(response.Body, 1<<20))
@@ -424,10 +418,10 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 	defer cancel()
 	if e := s.redis.ping(ctx); e != nil {
-		http.Error(w, "redis unavailable", 503)
+		http.Error(w, "redis unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	w.WriteHeader(200)
+	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, "ok")
 }
 func (s *Server) finishRequest(tenant string, res reservation, tokens int64, ttftMS float64, d time.Duration, hourlyCost float64) {

@@ -30,7 +30,7 @@ func run(path string) error {
 	if err != nil {
 		return fmt.Errorf("open config: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var cfg gateway.Config
 	if err = json.NewDecoder(f).Decode(&cfg); err != nil {
 		return fmt.Errorf("decode config: %w", err)
