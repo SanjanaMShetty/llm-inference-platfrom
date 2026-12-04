@@ -178,8 +178,8 @@ type AutoscalingSpec struct {
 	PrometheusAddress string `json:"prometheusAddress,omitempty"`
 
 	// PrometheusTriggerAuthentication references a same-namespace KEDA
-	// TriggerAuthentication that supplies the Prometheus CA certificate.
-	// Omit it when KEDA trusts the Prometheus certificate through its system roots.
+	// TriggerAuthentication that supplies the Prometheus CA certificate and TLS
+	// client certificate/key. Omit it when KEDA trusts Prometheus through system roots.
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`
 	// +optional

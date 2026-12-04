@@ -19,4 +19,4 @@ spec:
     ttftTargetSeconds: 2
   extraArgs:
     - -first-token-delay=300ms
-    - -max-concurrency=8
+    - -max-concurrency=4

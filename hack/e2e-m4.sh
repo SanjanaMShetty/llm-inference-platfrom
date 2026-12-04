@@ -40,10 +40,25 @@ helm repo update kedacore >/dev/null
 helm upgrade --install keda kedacore/keda --version 2.21.0 \
   --kube-context "$CTX" --namespace keda --create-namespace --wait --timeout 240s
 openssl req -x509 -nodes -days 2 -newkey rsa:2048 \
-  -keyout "$CERT_DIR/tls.key" -out "$CERT_DIR/tls.crt" \
+  -keyout "$CERT_DIR/ca.key" -out "$CERT_DIR/ca.crt" \
+  -subj "/CN=m4-prometheus-ca" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign"
+openssl req -new -nodes -newkey rsa:2048 \
+  -keyout "$CERT_DIR/tls.key" -out "$CERT_DIR/tls.csr" \
   -subj "/CN=prometheus-operated.monitoring.svc" \
   -addext "subjectAltName=DNS:prometheus-operated.monitoring.svc" \
-  -addext "basicConstraints=critical,CA:TRUE"
+  -addext "extendedKeyUsage=serverAuth"
+openssl x509 -req -copy_extensions copy -days 2 -sha256 \
+  -in "$CERT_DIR/tls.csr" -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" \
+  -CAcreateserial -out "$CERT_DIR/tls.crt"
+openssl req -new -nodes -newkey rsa:2048 \
+  -keyout "$CERT_DIR/client.key" -out "$CERT_DIR/client.csr" \
+  -subj "/CN=keda-m4-prometheus-client" \
+  -addext "extendedKeyUsage=clientAuth"
+openssl x509 -req -copy_extensions copy -days 2 -sha256 \
+  -in "$CERT_DIR/client.csr" -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" \
+  -CAcreateserial -out "$CERT_DIR/client.crt"
 "${K[@]}" create namespace monitoring --dry-run=client -o yaml | "${K[@]}" apply -f -
 "${K[@]}" create secret tls m4-prometheus-server-tls --namespace monitoring \
   --cert="$CERT_DIR/tls.crt" --key="$CERT_DIR/tls.key" --dry-run=client -o yaml | "${K[@]}" apply -f -
@@ -58,7 +73,10 @@ helm upgrade --install "$RELEASE" charts/llm-inference-platform \
   --kube-context "$CTX" --namespace "$SYSTEM_NS" --create-namespace --wait --timeout 180s
 "${K[@]}" create namespace "$TEST_NS" --dry-run=client -o yaml | "${K[@]}" apply -f -
 "${K[@]}" create secret generic m4-prometheus-ca --namespace "$TEST_NS" \
-  --from-file=ca="$CERT_DIR/tls.crt" --dry-run=client -o yaml | "${K[@]}" apply -f -
+  --from-file=ca="$CERT_DIR/ca.crt" \
+  --from-file=cert="$CERT_DIR/client.crt" \
+  --from-file=key="$CERT_DIR/client.key" \
+  --dry-run=client -o yaml | "${K[@]}" apply -f -
 "${K[@]}" apply -f - <<'YAML'
 apiVersion: keda.sh/v1alpha1
 kind: TriggerAuthentication
@@ -70,6 +88,12 @@ spec:
     - parameter: ca
       name: m4-prometheus-ca
       key: ca
+    - parameter: cert
+      name: m4-prometheus-ca
+      key: cert
+    - parameter: key
+      name: m4-prometheus-ca
+      key: key
 YAML
 "${K[@]}" apply -f config/samples/inferenceservice_autoscaling.yaml
 "${K[@]}" wait --for=condition=Ready inferenceservice/demo-autoscale --namespace "$TEST_NS" --timeout=180s
@@ -89,11 +113,11 @@ port_log="${TMPDIR:-/tmp}/m4-prometheus-forward-${CLUSTER_NAME}.log"
 port_forward_pid=$!
 trap 'kill "$port_forward_pid" >/dev/null 2>&1 || true; cleanup' EXIT
 for _ in $(seq 1 60); do
-  if curl --cacert "$CERT_DIR/tls.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
-    -fsS https://prometheus-operated.monitoring.svc:19090/-/ready >/dev/null; then break; fi
+  if curl --cacert "$CERT_DIR/ca.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
+    -fsS https://prometheus-operated.monitoring.svc:19090/-/ready >/dev/null 2>&1; then break; fi
   sleep 1
 done
-curl --cacert "$CERT_DIR/tls.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
+curl --cacert "$CERT_DIR/ca.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
   -fsS https://prometheus-operated.monitoring.svc:19090/-/ready >/dev/null
 
 csv="$OUTPUT_DIR/queue-replicas-ttft.csv"
@@ -101,7 +125,7 @@ printf 'stage,elapsed_seconds,desired_replicas,ready_replicas,waiting_requests,p
 queue_query='sum(vllm:num_requests_waiting{namespace="m4",llm_platform_io_inference_service="demo-autoscale"})'
 ttft_query='histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace="m4",llm_platform_io_inference_service="demo-autoscale"}[1m]))) or vector(0)'
 prom_value() {
-  curl --cacert "$CERT_DIR/tls.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
+  curl --cacert "$CERT_DIR/ca.crt" --resolve prometheus-operated.monitoring.svc:19090:127.0.0.1 \
     -fsSG https://prometheus-operated.monitoring.svc:19090/api/v1/query --data-urlencode "query=$1" |
     jq -r '.data.result[0].value[1] // "0"'
 }
@@ -133,27 +157,31 @@ spec:
           args:
             - |
               set -eu
-              payload='{"model":"fake-llm","stream":false,"max_tokens":64,"messages":[{"role":"user","content":"synthetic m4 ramp"}]}'
+              payload='{"model":"fake-llm","stream":false,"max_tokens":16,"messages":[{"role":"user","content":"synthetic m4 ramp"}]}'
               run_stage() {
                 workers="$1"
-                batches="$2"
-                batch=0
-                while [ "$batch" -lt "$batches" ]; do
-                  for request in $(seq 1 "$workers"); do
-                    curl -fsS --max-time 60 -H 'Content-Type: application/json' \
-                      --data-binary "$payload" http://demo-autoscale.m4.svc/v1/chat/completions \
-                      >/dev/null &
-                  done
-                  wait
-                  batch=$((batch + 1))
+                duration="$2"
+                pids=""
+                for _ in $(seq 1 "$workers"); do
+                  (
+                    while true; do
+                      curl -fsS --max-time 60 -H 'Content-Type: application/json' \
+                        --data-binary "$payload" http://demo-autoscale.m4.svc/v1/chat/completions \
+                        >/dev/null 2>&1 || true
+                    done
+                  ) &
+                  pids="$pids $!"
                 done
+                sleep "$duration"
+                for pid in $pids; do kill "$pid" >/dev/null 2>&1 || true; done
+                for pid in $pids; do wait "$pid" 2>/dev/null || true; done
               }
-              # Early ramp: enough queue to request a second replica, while TTFT is below 2s.
+              # Six workers on four slots keep two requests queued, with enough TTFT headroom.
               echo M4_STAGE=early
-              run_stage 10 12
+              run_stage 6 45
               # Sustained overload: force the scaler to its configured ceiling and exercise p95.
               echo M4_STAGE=sustained
-              run_stage 100 8
+              run_stage 100 45
 YAML
 
 scale_ready_elapsed=""

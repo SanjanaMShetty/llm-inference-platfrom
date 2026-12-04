@@ -224,6 +224,9 @@ func prometheusTrigger(address, authenticationName, query, threshold, metricType
 		},
 	}
 	if authenticationName != "" {
+		// KEDA 2.21 only builds the Prometheus TLS transport from the
+		// TriggerAuthentication parameters when tls auth mode is explicit.
+		trigger["metadata"].(map[string]interface{})["authModes"] = "tls"
 		trigger["authenticationRef"] = map[string]interface{}{"name": authenticationName}
 	}
 	return trigger

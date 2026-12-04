@@ -75,6 +75,9 @@ func TestBuildScaledObjectUsesEarlySignalsAndPreservesReplicaOwnership(t *testin
 		if metadata["serverAddress"] != "https://prometheus.monitoring.svc:9090" {
 			t.Errorf("trigger %d serverAddress = %v", i, metadata["serverAddress"])
 		}
+		if metadata["authModes"] != "tls" {
+			t.Errorf("trigger %d authModes = %v, want tls", i, metadata["authModes"])
+		}
 		authentication, ok := m["authenticationRef"].(map[string]interface{})
 		if !ok || authentication["name"] != "prometheus-ca" {
 			t.Errorf("trigger %d authenticationRef = %v, want prometheus-ca", i, m["authenticationRef"])
