@@ -118,7 +118,7 @@ jobs:
           echo "$GOBIN" >> "$GITHUB_PATH"
       - name: Run KEDA ramp check
         run: make m4-e2e M4_CLUSTER_NAME=llm-platform-m4-ci
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: m4-autoscaling-raw
