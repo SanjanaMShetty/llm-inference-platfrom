@@ -179,3 +179,7 @@ m4-e2e: ## Exercise KEDA autoscaling on a synthetic load ramp in kind
 clean: ## Delete the kind cluster and local build output
 	-kind delete cluster --name $(CLUSTER_NAME)
 	rm -rf bin cover.out
+
+.PHONY: run-gateway
+run-gateway:
+	go run ./cmd/gateway -config config/gateway.json

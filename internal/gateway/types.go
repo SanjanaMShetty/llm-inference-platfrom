@@ -1,0 +1,166 @@
+package gateway
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type TenantPolicy struct {
+	AllowedModels     []string `json:"allowedModels"`
+	MaxClassification int      `json:"maxClassification"`
+	RequestsPerMinute int      `json:"requestsPerMinute"`
+	MaxConcurrent     int      `json:"maxConcurrent"`
+	TokenQuotaPerHour int64    `json:"tokenQuotaPerHour"`
+}
+type Backend struct {
+	Name               string   `json:"name"`
+	Model              string   `json:"model"`
+	URL                string   `json:"url"`
+	Identity           string   `json:"identity"`
+	Generation         string   `json:"generation"`
+	Classification     int      `json:"classification"`
+	Capabilities       []string `json:"capabilities"`
+	LatencyMS          int      `json:"latencyMs"`
+	HourlyCost         float64  `json:"hourlyCost"`
+	SupportsPrefixSalt bool     `json:"supportsPrefixSalt"`
+}
+type Config struct {
+	Listen          string                  `json:"listen"`
+	RedisAddress    string                  `json:"redisAddress"`
+	RedisPassword   string                  `json:"redisPassword"`
+	RedisTLS        bool                    `json:"redisTLS"`
+	GatewaySecret   string                  `json:"gatewaySecret"`
+	Tenants         map[string]TenantPolicy `json:"tenants"`
+	APIKeys         map[string]string       `json:"-"`
+	Backends        []Backend               `json:"backends"`
+	ReservationTTL  time.Duration           `json:"-"`
+	CacheTTL        time.Duration           `json:"-"`
+	CacheMaxBytes   int                     `json:"-"`
+	CacheMaxEntries int                     `json:"cacheMaxEntries"`
+	HealthFreshness time.Duration           `json:"-"`
+}
+type identity struct{ tenant string }
+type healthState struct {
+	ok       bool
+	observed time.Time
+	reason   string
+}
+type healthRegistry struct {
+	mu     sync.RWMutex
+	states map[string]healthState
+}
+
+func (h *healthRegistry) set(name string, s healthState) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.states[name] = s
+}
+func (h *healthRegistry) get(name string) healthState {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.states[name]
+}
+
+func ValidateConfig(c *Config) error {
+	if c.Listen == "" {
+		c.Listen = ":8080"
+	}
+	if c.RedisAddress == "" {
+		c.RedisAddress = "localhost:6379"
+	}
+	if c.ReservationTTL == 0 {
+		c.ReservationTTL = 6 * time.Minute
+	}
+	if c.CacheTTL == 0 {
+		c.CacheTTL = 5 * time.Minute
+	}
+	if c.CacheMaxBytes == 0 {
+		c.CacheMaxBytes = 1 << 20
+	}
+	if c.CacheMaxEntries == 0 {
+		c.CacheMaxEntries = 10000
+	}
+	if c.CacheMaxEntries < 1 {
+		return errors.New("cache max entries must be positive")
+	}
+	if c.HealthFreshness == 0 {
+		c.HealthFreshness = 15 * time.Second
+	}
+	if len(c.Tenants) == 0 || len(c.APIKeys) == 0 {
+		return errors.New("at least one tenant and API key are required")
+	}
+	if len(c.GatewaySecret) < 32 {
+		return errors.New("gateway secret must contain at least 32 bytes")
+	}
+	for key, tenant := range c.APIKeys {
+		if len(key) < 24 {
+			return fmt.Errorf("API key for tenant %s is too short", tenant)
+		}
+		if _, ok := c.Tenants[tenant]; !ok {
+			return fmt.Errorf("API key references unknown tenant %s", tenant)
+		}
+	}
+	for id, p := range c.Tenants {
+		if id == "" || p.MaxConcurrent < 1 || p.RequestsPerMinute < 1 || p.TokenQuotaPerHour < 1 {
+			return fmt.Errorf("tenant %s has invalid limits", id)
+		}
+	}
+	for _, b := range c.Backends {
+		u, e := url.Parse(b.URL)
+		if e != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+			return fmt.Errorf("backend %s has invalid URL", b.Name)
+		}
+		if b.Name == "" || b.Model == "" || b.Identity == "" || b.Generation == "" {
+			return fmt.Errorf("backend requires name, model, identity, and generation")
+		}
+	}
+	if len(c.Backends) == 0 {
+		return errors.New("at least one backend is required")
+	}
+	return nil
+}
+func authenticate(c *Config, bearer string) (identity, bool) {
+	if bearer == "" {
+		return identity{}, false
+	}
+	got := sha256.Sum256([]byte(bearer))
+	for key, tenant := range c.APIKeys {
+		want := sha256.Sum256([]byte(key))
+		if subtle.ConstantTimeCompare(got[:], want[:]) == 1 {
+			return identity{tenant}, true
+		}
+	}
+	return identity{}, false
+}
+func tenantKey(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+func contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+func sortedBackends(xs []Backend) {
+	sort.SliceStable(xs, func(i, j int) bool {
+		if xs[i].HourlyCost == xs[j].HourlyCost {
+			return xs[i].LatencyMS < xs[j].LatencyMS
+		}
+		return xs[i].HourlyCost < xs[j].HourlyCost
+	})
+}
+func bearerToken(header string) string {
+	p := strings.SplitN(header, " ", 2)
+	if len(p) != 2 || !strings.EqualFold(p[0], "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(p[1])
+}
