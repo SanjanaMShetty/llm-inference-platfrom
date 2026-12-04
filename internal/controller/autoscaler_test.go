@@ -24,6 +24,15 @@ func TestBuildScaledObjectUsesEarlySignalsAndPreservesReplicaOwnership(t *testin
 	isvc.Spec.WeightLoadTimeSeconds = 420
 
 	obj := buildScaledObject(isvc)
+	assertScaledObjectIdentityAndReplicas(t, obj, isvc)
+	spec := nestedMap(t, obj.Object, "spec")
+	triggers := nestedSlice(t, spec, "triggers")
+	assertPrometheusTriggers(t, triggers)
+	assertAutoscalingBehavior(t, spec)
+}
+
+func assertScaledObjectIdentityAndReplicas(t *testing.T, obj *unstructured.Unstructured, isvc *v1alpha1.InferenceService) {
+	t.Helper()
 	if obj.GetAPIVersion() != kedaAPIVersion || obj.GetKind() != kedaKind {
 		t.Fatalf("GVK = %s %s", obj.GetAPIVersion(), obj.GetKind())
 	}
@@ -44,10 +53,12 @@ func TestBuildScaledObjectUsesEarlySignalsAndPreservesReplicaOwnership(t *testin
 	if got, found, err := unstructured.NestedInt64(spec, "maxReplicaCount"); err != nil || !found || got != 8 {
 		t.Errorf("maxReplicaCount = %d, want 8", got)
 	}
+}
 
-	triggers, found, err := unstructured.NestedSlice(spec, "triggers")
-	if err != nil || !found || len(triggers) != 3 {
-		t.Fatalf("triggers = %v, found=%v, err=%v", triggers, found, err)
+func assertPrometheusTriggers(t *testing.T, triggers []interface{}) {
+	t.Helper()
+	if len(triggers) != 3 {
+		t.Fatalf("got %d triggers, want 3", len(triggers))
 	}
 	want := []struct {
 		metricType string
@@ -91,7 +102,10 @@ func TestBuildScaledObjectUsesEarlySignalsAndPreservesReplicaOwnership(t *testin
 	if ttft["threshold"] != "1.5" {
 		t.Errorf("TTFT threshold = %v, want 1.5 seconds", ttft["threshold"])
 	}
+}
 
+func assertAutoscalingBehavior(t *testing.T, spec map[string]interface{}) {
+	t.Helper()
 	advanced := nestedMap(t, spec, "advanced")
 	hpa := nestedMap(t, advanced, "horizontalPodAutoscalerConfig")
 	behavior := nestedMap(t, hpa, "behavior")
@@ -170,6 +184,15 @@ func nestedMap(t *testing.T, object map[string]interface{}, fields ...string) ma
 	value, found, err := unstructured.NestedMap(object, fields...)
 	if err != nil || !found {
 		t.Fatalf("missing nested map %v (found=%v, err=%v)", fields, found, err)
+	}
+	return value
+}
+
+func nestedSlice(t *testing.T, object map[string]interface{}, fields ...string) []interface{} {
+	t.Helper()
+	value, found, err := unstructured.NestedSlice(object, fields...)
+	if err != nil || !found {
+		t.Fatalf("missing nested slice %v (found=%v, err=%v)", fields, found, err)
 	}
 	return value
 }

@@ -8,7 +8,7 @@ spec:
   backend: fake
   image: fakebackend:dev
   classification: Internal
-  weightLoadTimeSeconds: 30
+  weightLoadTimeSeconds: 60
   autoscaling:
     minReplicas: 1
     maxReplicas: 3

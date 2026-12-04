@@ -179,22 +179,29 @@ func (r *InferenceServiceReconciler) reconcileModelCache(ctx context.Context, is
 
 	mc := isvc.Spec.ModelCache
 	if mc == nil || !cachePersistent(mc) {
-		var existing corev1.PersistentVolumeClaim
-		err := r.Get(ctx, key, &existing)
-		if apierrors.IsNotFound(err) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("get cache claim: %w", err)
-		}
-		if metav1.IsControlledBy(&existing, isvc) && existing.DeletionTimestamp.IsZero() {
-			if err := r.Delete(ctx, &existing); client.IgnoreNotFound(err) != nil {
-				return nil, fmt.Errorf("delete cache claim: %w", err)
-			}
-		}
+		return r.deleteModelCacheClaim(ctx, isvc, key)
+	}
+	return r.applyModelCacheClaim(ctx, isvc)
+}
+
+func (r *InferenceServiceReconciler) deleteModelCacheClaim(ctx context.Context, isvc *v1alpha1.InferenceService, key types.NamespacedName) (*corev1.PersistentVolumeClaim, error) {
+	var existing corev1.PersistentVolumeClaim
+	err := r.Get(ctx, key, &existing)
+	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, fmt.Errorf("get cache claim: %w", err)
+	}
+	if metav1.IsControlledBy(&existing, isvc) && existing.DeletionTimestamp.IsZero() {
+		if err := r.Delete(ctx, &existing); client.IgnoreNotFound(err) != nil {
+			return nil, fmt.Errorf("delete cache claim: %w", err)
+		}
+	}
+	return nil, nil
+}
 
+func (r *InferenceServiceReconciler) applyModelCacheClaim(ctx context.Context, isvc *v1alpha1.InferenceService) (*corev1.PersistentVolumeClaim, error) {
 	pvc, err := buildModelCachePVC(isvc)
 	if err != nil {
 		return nil, err

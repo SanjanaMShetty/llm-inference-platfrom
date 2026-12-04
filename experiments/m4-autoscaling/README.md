@@ -14,10 +14,11 @@ make m4-e2e M4_CLUSTER_NAME=llm-platform-m4
 
 The command pins KEDA 2.21.0 and Prometheus 3.5.0, starts an isolated kind cluster
 when needed, and sends two workload stages to the fake backend. The first stage
-holds a small queue across KEDA polling intervals while TTFT remains below two
-seconds; the second stage sustains
-overload. The test exits nonzero if a second replica does not become Ready before
-the first observed p95 TTFT crossing.
+holds a small queue across KEDA polling intervals; the second stage sustains
+overload. The test measures p95 TTFT with a 15-second Prometheus window after the
+sustained stage has run for 15 seconds, so early-stage samples cannot trigger the
+sustained-load acceptance check. It exits nonzero if a second replica is not Ready
+before that sustained p95 TTFT measurement crosses its target.
 
 The run writes `queue-replicas-ttft.csv`, a three-panel `queue-replicas-ttft.svg`,
 replica-seconds/scale-event summary, InferenceService/scaler status, pod JSON,

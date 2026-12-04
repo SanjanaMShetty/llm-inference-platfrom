@@ -6,3 +6,5 @@ coverage.out
 .vscode/
 .DS_Store
 experiments/**/environment.txt.local
+experiments/m4-autoscaling/raw/*
+!experiments/m4-autoscaling/raw/.gitkeep

@@ -21,11 +21,12 @@ const (
 	kedaAPIVersion             = "keda.sh/v1alpha1"
 	kedaGroup                  = "keda.sh"
 	kedaKind                   = "ScaledObject"
-	defaultPrometheusAddress   = "https://prometheus-operated.monitoring.svc:9090"
+	defaultPrometheusAddress   = "http://prometheus-operated.monitoring.svc:9090"
 	defaultQueueTarget         = int32(1)
 	defaultKVCacheTarget       = 0.8
 	defaultTTFTTargetSeconds   = 2.0
 	defaultWeightLoadStabilize = int32(defaultWeightLoadSeconds)
+	kedaNotInstalledMessage    = "KEDA ScaledObject CRD is not installed; the Deployment remains at minReplicas"
 )
 
 type autoscalingResult struct {
@@ -68,7 +69,7 @@ func (r *InferenceServiceReconciler) reconcileAutoscaler(ctx context.Context, is
 	if err := r.scaledObjectMappingError(); err != nil {
 		if isKEDAMissing(err) {
 			r.resetRESTMapper()
-			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", "KEDA ScaledObject CRD is not installed; the Deployment remains at minReplicas"), requeue: 30 * time.Second}
+			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", kedaNotInstalledMessage), requeue: 30 * time.Second}
 		}
 		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDADiscoveryFailed", err.Error()), requeue: 30 * time.Second, err: err}
 	}
@@ -81,14 +82,14 @@ func (r *InferenceServiceReconciler) reconcileAutoscaler(ctx context.Context, is
 	if err = r.Patch(ctx, obj, patch, client.FieldOwner("llm-platform-operator"), client.ForceOwnership); err != nil {
 		if isKEDAMissing(err) {
 			r.resetRESTMapper()
-			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", "KEDA ScaledObject CRD is not installed; the Deployment remains at minReplicas"), requeue: 30 * time.Second}
+			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", kedaNotInstalledMessage), requeue: 30 * time.Second}
 		}
 		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "KEDAApplyFailed", err.Error()), requeue: 15 * time.Second, err: err}
 	}
 	if err = r.Get(ctx, client.ObjectKey{Namespace: isvc.Namespace, Name: isvc.Name}, obj); err != nil {
 		if isKEDAMissing(err) {
 			r.resetRESTMapper()
-			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", "KEDA ScaledObject CRD is not installed; the Deployment remains at minReplicas"), requeue: 30 * time.Second}
+			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", kedaNotInstalledMessage), requeue: 30 * time.Second}
 		}
 		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDAReadFailed", err.Error()), requeue: 15 * time.Second, err: err}
 	}
@@ -264,31 +265,40 @@ func isKEDAMissing(err error) bool {
 
 func scaledObjectReadyCondition(obj *unstructured.Unstructured) metav1.Condition {
 	conditions, found, err := unstructured.NestedSlice(obj.Object, "status", "conditions")
-	if err == nil && found {
-		for _, raw := range conditions {
-			condition, ok := raw.(map[string]interface{})
-			if !ok || condition["type"] != "Ready" {
-				continue
-			}
-			status, _, _ := unstructured.NestedString(condition, "status")
-			reason, _, _ := unstructured.NestedString(condition, "reason")
-			message, _, _ := unstructured.NestedString(condition, "message")
-			statusValue := metav1.ConditionUnknown
-			switch status {
-			case "True":
-				statusValue = metav1.ConditionTrue
-			case "False":
-				statusValue = metav1.ConditionFalse
-			}
-			if reason == "" {
-				reason = "KEDAReported"
-			}
-			if message == "" {
-				message = "KEDA has not provided a scaler health message"
-			}
-			return metav1.Condition{Type: v1alpha1.ConditionAutoscaling, Status: statusValue, Reason: sanitizeReason(reason), Message: truncate(message)}
-		}
+	if err != nil || !found {
+		return waitingForKEDACondition()
 	}
+	for _, raw := range conditions {
+		condition, ok := raw.(map[string]interface{})
+		if !ok || condition["type"] != "Ready" {
+			continue
+		}
+		return kedaReadyCondition(condition)
+	}
+	return waitingForKEDACondition()
+}
+
+func kedaReadyCondition(condition map[string]interface{}) metav1.Condition {
+	status, _, _ := unstructured.NestedString(condition, "status")
+	reason, _, _ := unstructured.NestedString(condition, "reason")
+	message, _, _ := unstructured.NestedString(condition, "message")
+	statusValue := metav1.ConditionUnknown
+	switch status {
+	case "True":
+		statusValue = metav1.ConditionTrue
+	case "False":
+		statusValue = metav1.ConditionFalse
+	}
+	if reason == "" {
+		reason = "KEDAReported"
+	}
+	if message == "" {
+		message = "KEDA has not provided a scaler health message"
+	}
+	return metav1.Condition{Type: v1alpha1.ConditionAutoscaling, Status: statusValue, Reason: sanitizeReason(reason), Message: truncate(message)}
+}
+
+func waitingForKEDACondition() metav1.Condition {
 	return metav1.Condition{
 		Type:    v1alpha1.ConditionAutoscaling,
 		Status:  metav1.ConditionUnknown,

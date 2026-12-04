@@ -11,6 +11,110 @@ RAW_DIR = Path(__file__).resolve().parent / "raw"
 CSV_PATH = RAW_DIR / "queue-replicas-ttft.csv"
 PODS_PATH = RAW_DIR / "pods.json"
 START_PATH = RAW_DIR / "run-start-utc.txt"
+UTC_SUFFIX = "+00:00"
+
+
+def load_samples() -> tuple[list[tuple[float, int]], list[tuple[float, int, str]]]:
+    with CSV_PATH.open(newline="", encoding="utf-8") as handle:
+        rows = csv.DictReader(handle)
+
+        points = []
+        staged_points = []
+        for row in rows:
+            try:
+                point = (float(row["elapsed_seconds"]), int(row["desired_replicas"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            points.append(point)
+            staged_points.append((point[0], point[1], row.get("stage", "")))
+
+    points.sort()
+    staged_points.sort()
+    return points, staged_points
+
+
+def replica_usage(points: list[tuple[float, int]]) -> tuple[float, int, float, float, int]:
+    auto_seconds = sum(
+        max(0.0, t1 - t0) * replicas
+        for (t0, replicas), (t1, _) in zip(points, points[1:])
+    )
+    duration = points[-1][0] - points[0][0]
+    peak = max(replicas for _, replicas in points)
+    static_seconds = duration * peak
+    events = sum(1 for (_, before), (_, after) in zip(points, points[1:]) if before != after)
+    return auto_seconds, peak, static_seconds, duration, events
+
+
+def sustained_scale_events(points: list[tuple[float, int, str]]) -> int:
+    return sum(
+        1
+        for before, after in zip(points, points[1:])
+        if before[2] == "sustained" and after[2] == "sustained" and before[1] != after[1]
+    )
+
+
+def report_replica_usage(points: list[tuple[float, int]], staged_points: list[tuple[float, int, str]]) -> tuple[float, float]:
+    auto_seconds, peak, static_seconds, duration, events = replica_usage(points)
+    print(f"duration_seconds: {duration:.1f}")
+    print(f"peak_replicas: {peak}")
+    print(f"scale_events_observed: {events}")
+    print(f"scale_events_during_sustained_stage: {sustained_scale_events(staged_points)}")
+    print(f"autoscaled_replica_seconds: {auto_seconds:.1f}")
+    print(f"static_peak_replica_seconds: {static_seconds:.1f}")
+    if static_seconds:
+        reduction = 100 * (1 - auto_seconds / static_seconds)
+        print(f"replica_seconds_reduction_percent: {reduction:.1f}")
+    return auto_seconds, static_seconds
+
+
+def report_cost(args: argparse.Namespace, auto_seconds: float, static_seconds: float) -> None:
+    if args.replica_hour_cost <= 0:
+        return
+    rate = args.replica_hour_cost / 3600
+    print(f"autoscaled_cost_estimate: {auto_seconds * rate:.4f}")
+    print(f"static_peak_cost_estimate: {static_seconds * rate:.4f}")
+    print("cost_basis: estimate from supplied per-replica-hour rate; not billing data")
+
+
+def parse_timestamp(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", UTC_SUFFIX))
+
+
+def pod_ready_times(pod: dict, start: datetime) -> tuple[datetime, datetime, datetime, datetime] | None:
+    metadata = pod.get("metadata", {})
+    created = metadata.get("creationTimestamp")
+    if not created:
+        return None
+    created_at = parse_timestamp(created)
+    if created_at < start:
+        return None
+
+    conditions = {c.get("type"): c for c in pod.get("status", {}).get("conditions", [])}
+    scheduled = conditions.get("PodScheduled", {}).get("lastTransitionTime")
+    ready = conditions.get("Ready", {}).get("lastTransitionTime")
+    containers = pod.get("status", {}).get("containerStatuses", [])
+    started = containers[0].get("state", {}).get("running", {}).get("startedAt") if containers else None
+    if not (scheduled and ready and started):
+        return None
+    return created_at, parse_timestamp(scheduled), parse_timestamp(started), parse_timestamp(ready)
+
+
+def report_pod_timing() -> None:
+    if not PODS_PATH.exists() or not START_PATH.exists():
+        return
+    start = parse_timestamp(START_PATH.read_text(encoding="utf-8").strip())
+    pods = json.loads(PODS_PATH.read_text(encoding="utf-8")).get("items", [])
+    candidates = [times for pod in pods if (times := pod_ready_times(pod, start)) is not None]
+    if not candidates:
+        print("new_pod_timing: no new Ready pod found after the recorded load start")
+        return
+    created, scheduled, started, ready = min(candidates, key=lambda times: times[3])
+    seconds = lambda later, earlier: (later - earlier).total_seconds()
+    print(f"new_pod_trigger_to_creation_seconds: {seconds(created, start):.3f}")
+    print(f"new_pod_scheduling_seconds: {seconds(scheduled, created):.3f}")
+    print(f"new_pod_image_pull_and_setup_seconds: {seconds(started, scheduled):.3f}")
+    print(f"new_pod_model_load_to_ready_seconds: {seconds(ready, started):.3f}")
+    print(f"new_pod_total_to_ready_seconds: {seconds(ready, start):.3f}")
 
 
 def main() -> None:
@@ -18,81 +122,12 @@ def main() -> None:
     parser.add_argument("--replica-hour-cost", type=float, default=0.0,
                         help="optional estimated cost for one replica-hour")
     args = parser.parse_args()
-    with CSV_PATH.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    points = []
-    staged_points = []
-    for row in rows:
-        try:
-            point = (float(row["elapsed_seconds"]), int(row["desired_replicas"]))
-            points.append(point)
-            staged_points.append((point[0], point[1], row.get("stage", "")))
-        except (KeyError, TypeError, ValueError):
-            continue
-    points.sort()
+    points, staged_points = load_samples()
     if len(points) < 2:
         raise SystemExit("at least two valid time samples are required")
-
-    auto_replica_seconds = 0.0
-    for (t0, replicas), (t1, _) in zip(points, points[1:]):
-        auto_replica_seconds += max(0.0, t1 - t0) * replicas
-    duration = points[-1][0] - points[0][0]
-    peak = max(replicas for _, replicas in points)
-    static_replica_seconds = duration * peak
-    scale_events = sum(1 for (_, a), (_, b) in zip(points, points[1:]) if a != b)
-    steady_events = sum(
-        1 for (_, a, stage_a), (_, b, stage_b) in zip(staged_points, staged_points[1:])
-        if stage_a == "sustained" and stage_b == "sustained" and a != b
-    )
-
-    print(f"duration_seconds: {duration:.1f}")
-    print(f"peak_replicas: {peak}")
-    print(f"scale_events_observed: {scale_events}")
-    print(f"scale_events_during_sustained_stage: {steady_events}")
-    print(f"autoscaled_replica_seconds: {auto_replica_seconds:.1f}")
-    print(f"static_peak_replica_seconds: {static_replica_seconds:.1f}")
-    if static_replica_seconds:
-        savings = 100 * (1 - auto_replica_seconds / static_replica_seconds)
-        print(f"replica_seconds_reduction_percent: {savings:.1f}")
-    if args.replica_hour_cost > 0:
-        rate = args.replica_hour_cost / 3600
-        print(f"autoscaled_cost_estimate: {auto_replica_seconds * rate:.4f}")
-        print(f"static_peak_cost_estimate: {static_replica_seconds * rate:.4f}")
-        print("cost_basis: estimate from supplied per-replica-hour rate; not billing data")
-
-    if PODS_PATH.exists() and START_PATH.exists():
-        start = datetime.fromisoformat(START_PATH.read_text(encoding="utf-8").strip().replace("Z", "+00:00"))
-        pods = json.loads(PODS_PATH.read_text(encoding="utf-8")).get("items", [])
-        candidates = []
-        for pod in pods:
-            metadata = pod.get("metadata", {})
-            created = metadata.get("creationTimestamp")
-            if not created:
-                continue
-            created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
-            if created_at < start:
-                continue
-            conditions = {c.get("type"): c for c in pod.get("status", {}).get("conditions", [])}
-            scheduled = conditions.get("PodScheduled", {}).get("lastTransitionTime")
-            ready = conditions.get("Ready", {}).get("lastTransitionTime")
-            containers = pod.get("status", {}).get("containerStatuses", [])
-            started = containers[0].get("state", {}).get("running", {}).get("startedAt") if containers else None
-            if not (scheduled and ready and started):
-                continue
-            scheduled_at = datetime.fromisoformat(scheduled.replace("Z", "+00:00"))
-            started_at = datetime.fromisoformat(started.replace("Z", "+00:00"))
-            ready_at = datetime.fromisoformat(ready.replace("Z", "+00:00"))
-            candidates.append((created_at, scheduled_at, started_at, ready_at))
-        if candidates:
-            created_at, scheduled_at, started_at, ready_at = min(candidates, key=lambda item: item[3])
-            seconds = lambda later, earlier: (later - earlier).total_seconds()
-            print(f"new_pod_trigger_to_creation_seconds: {seconds(created_at, start):.3f}")
-            print(f"new_pod_scheduling_seconds: {seconds(scheduled_at, created_at):.3f}")
-            print(f"new_pod_image_pull_and_setup_seconds: {seconds(started_at, scheduled_at):.3f}")
-            print(f"new_pod_model_load_to_ready_seconds: {seconds(ready_at, started_at):.3f}")
-            print(f"new_pod_total_to_ready_seconds: {seconds(ready_at, start):.3f}")
-        else:
-            print("new_pod_timing: no new Ready pod found after the recorded load start")
+    auto_seconds, static_seconds = report_replica_usage(points, staged_points)
+    report_cost(args, auto_seconds, static_seconds)
+    report_pod_timing()
 
 
 if __name__ == "__main__":
