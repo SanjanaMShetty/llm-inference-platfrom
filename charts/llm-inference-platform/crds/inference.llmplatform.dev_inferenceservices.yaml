@@ -72,6 +72,13 @@ spec:
                     maxLength: 253
                     minLength: 1
                     type: string
+                  minimumMemory:
+                    description: |-
+                      MinimumMemory is the minimum device memory capacity required by this service,
+                      for example "24Gi". It is evaluated by the DRA scheduler against the
+                      capacity advertised by the selected driver.
+                    pattern: ^[1-9][0-9]*(Ki|Mi|Gi|Ti)$
+                    type: string
                   sharedClaimName:
                     description: SharedClaimName references a pre-created claim shared
                       between services.
@@ -345,15 +352,45 @@ spec:
             - message: Restricted data requires a GPU-capable backend (vLLM); Ollama
                 and fake are CPU-only
               rule: self.classification != 'Restricted' || self.backend == 'vLLM'
-            - message: Restricted data requires accelerator.deviceClassName
+            - message: Restricted data requires a per-service accelerator.deviceClassName;
+                shared claims are not allowed
               rule: self.classification != 'Restricted' || (has(self.accelerator)
-                && has(self.accelerator.deviceClassName))
+                && has(self.accelerator.deviceClassName) && !has(self.accelerator.sharedClaimName))
             - message: Ollama pulls its own models; set modelCache.preload to false
               rule: self.backend != 'Ollama' || !has(self.modelCache) || !self.modelCache.preload
           status:
             description: InferenceServiceStatus reports what the cluster is actually
               doing.
             properties:
+              allocatedDevices:
+                description: |-
+                  AllocatedDevices lists the DRA devices assigned to the service pods.
+                  It is empty until claims have been allocated by the scheduler.
+                items:
+                  description: AllocatedDevice reports one device allocated to one
+                    pod by the DRA scheduler.
+                  properties:
+                    claimName:
+                      type: string
+                    device:
+                      type: string
+                    driver:
+                      type: string
+                    node:
+                      type: string
+                    podName:
+                      type: string
+                    pool:
+                      type: string
+                  required:
+                  - claimName
+                  - device
+                  - driver
+                  - node
+                  - podName
+                  - pool
+                  type: object
+                type: array
               conditions:
                 description: |-
                   Conditions carry the detail behind the phase, including the scheduler's or

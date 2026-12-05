@@ -2,9 +2,12 @@ package controller
 
 import (
 	"fmt"
+	"strconv"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
+	resource "k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
@@ -133,6 +136,16 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 	}
 
 	podSpec := corev1.PodSpec{}
+	if accelerator := spec.Accelerator; accelerator != nil {
+		claim := corev1.PodResourceClaim{Name: "accelerator"}
+		if accelerator.SharedClaimName != "" {
+			claim.ResourceClaimName = ptr.To(accelerator.SharedClaimName)
+		} else {
+			claim.ResourceClaimTemplateName = ptr.To(isvc.Name)
+		}
+		podSpec.ResourceClaims = []corev1.PodResourceClaim{claim}
+		container.Resources.Claims = []corev1.ResourceClaim{{Name: "accelerator"}}
+	}
 	var progressDeadline *int32
 	if mc := spec.ModelCache; mc != nil {
 		volume, err := cacheVolume(isvc)
@@ -172,6 +185,11 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 	podSpec.Containers = []corev1.Container{container}
 
 	labels := objectLabels(isvc)
+	strategy := appsv1.DeploymentStrategy{Type: appsv1.RollingUpdateDeploymentStrategyType}
+	if spec.Accelerator != nil {
+		// Recreate releases device claims before scheduling replacement pods.
+		strategy.Type = appsv1.RecreateDeploymentStrategyType
+	}
 	return &appsv1.Deployment{
 		TypeMeta: metav1.TypeMeta{APIVersion: appsv1.SchemeGroupVersion.String(), Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{
@@ -180,6 +198,7 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 			Labels:    labels,
 		},
 		Spec: appsv1.DeploymentSpec{
+			Strategy:                strategy,
 			Selector:                &metav1.LabelSelector{MatchLabels: selectorLabels(isvc.Name)},
 			ProgressDeadlineSeconds: progressDeadline,
 			Template: corev1.PodTemplateSpec{
@@ -187,6 +206,34 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 				Spec:       podSpec,
 			},
 		},
+	}, nil
+}
+
+// buildResourceClaimTemplate creates one DRA claim per pod for a device-class request.
+// Shared claims are pre-created by an administrator and do not need a template.
+func buildResourceClaimTemplate(isvc *v1alpha1.InferenceService) (*resourcev1.ResourceClaimTemplate, error) {
+	accelerator := isvc.Spec.Accelerator
+	if accelerator == nil || accelerator.SharedClaimName != "" {
+		return nil, nil
+	}
+	if accelerator.DeviceClassName == "" {
+		return nil, fmt.Errorf("accelerator.deviceClassName is required for a per-service DRA claim")
+	}
+	var selectors []resourcev1.DeviceSelector
+	if accelerator.MinimumMemory != "" {
+		if _, err := resource.ParseQuantity(accelerator.MinimumMemory); err != nil {
+			return nil, fmt.Errorf("invalid accelerator.minimumMemory %q: %w", accelerator.MinimumMemory, err)
+		}
+		expression := fmt.Sprintf("device.capacity[%s].memory.compareTo(quantity(%s)) >= 0", "'"+accelerator.DeviceClassName+"'", strconv.Quote(accelerator.MinimumMemory))
+		selectors = append(selectors, resourcev1.DeviceSelector{CEL: &resourcev1.CELDeviceSelector{Expression: expression}})
+	}
+	return &resourcev1.ResourceClaimTemplate{
+		TypeMeta:   metav1.TypeMeta{APIVersion: resourcev1.SchemeGroupVersion.String(), Kind: "ResourceClaimTemplate"},
+		ObjectMeta: metav1.ObjectMeta{Name: isvc.Name, Namespace: isvc.Namespace, Labels: objectLabels(isvc)},
+		Spec: resourcev1.ResourceClaimTemplateSpec{Spec: resourcev1.ResourceClaimSpec{Devices: resourcev1.DeviceClaim{Requests: []resourcev1.DeviceRequest{{
+			Name:    "accelerator",
+			Exactly: &resourcev1.ExactDeviceRequest{DeviceClassName: accelerator.DeviceClassName, Count: 1, Selectors: selectors},
+		}}}}},
 	}, nil
 }
 

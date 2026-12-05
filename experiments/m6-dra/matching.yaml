@@ -1,0 +1,17 @@
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata:
+  name: dra-match
+  namespace: m6-dra
+spec:
+  model: fake-llm
+  backend: fake
+  image: fakebackend:dev
+  classification: Internal
+  weightLoadTimeSeconds: 1
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 1
+  accelerator:
+    deviceClassName: gpu.example.com
+    minimumMemory: 10Gi
