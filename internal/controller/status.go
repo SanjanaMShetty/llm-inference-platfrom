@@ -63,6 +63,7 @@ type observation struct {
 	pvc         *corev1.PersistentVolumeClaim
 	applyErr    error
 	autoscaling metav1.Condition
+	devices     []v1alpha1.AllocatedDevice
 }
 
 // evaluate turns observed cluster state into a phase. It is a pure function so it
@@ -188,6 +189,7 @@ func deploymentProblem(dep *appsv1.Deployment) *problem {
 // reconciler can skip the write.
 func buildStatus(old v1alpha1.InferenceServiceStatus, isvc *v1alpha1.InferenceService, obs observation) v1alpha1.InferenceServiceStatus {
 	st := *old.DeepCopy()
+	st.AllocatedDevices = append([]v1alpha1.AllocatedDevice(nil), obs.devices...)
 	gen := isvc.Generation
 
 	setReconciled(&st, gen, obs.applyErr)
@@ -233,13 +235,19 @@ func buildStatus(old v1alpha1.InferenceServiceStatus, isvc *v1alpha1.InferenceSe
 	})
 
 	if isvc.Spec.Accelerator != nil {
-		meta.SetStatusCondition(&st.Conditions, metav1.Condition{
+		condition := metav1.Condition{
 			Type:               v1alpha1.ConditionAcceleratorApplied,
-			Status:             metav1.ConditionFalse,
-			Reason:             "NotImplemented",
-			Message:            "accelerator settings are validated but no device claims are created until the DRA milestone",
+			Status:             metav1.ConditionUnknown,
+			Reason:             "ClaimPending",
+			Message:            "waiting for the scheduler to allocate the requested DRA device",
 			ObservedGeneration: gen,
-		})
+		}
+		if len(obs.devices) > 0 {
+			condition.Status = metav1.ConditionTrue
+			condition.Reason = "DevicesAllocated"
+			condition.Message = fmt.Sprintf("scheduler allocated %d device(s)", len(obs.devices))
+		}
+		meta.SetStatusCondition(&st.Conditions, condition)
 	} else {
 		meta.RemoveStatusCondition(&st.Conditions, v1alpha1.ConditionAcceleratorApplied)
 	}

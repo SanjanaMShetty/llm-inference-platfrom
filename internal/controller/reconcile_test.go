@@ -510,8 +510,8 @@ func TestRestrictedVLLMReportsAcceleratorNotApplied(t *testing.T) {
 	reconcileOnce(t, newReconciler(k8sClient), key)
 
 	c := meta.FindStatusCondition(getISVC(t, key).Status.Conditions, v1alpha1.ConditionAcceleratorApplied)
-	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != "NotImplemented" {
-		t.Fatalf("AcceleratorApplied = %+v, want False/NotImplemented until the DRA milestone", c)
+	if c == nil || c.Status != metav1.ConditionUnknown || c.Reason != "ClaimPending" {
+		t.Fatalf("AcceleratorApplied = %+v, want Unknown/ClaimPending while the DRA device is pending", c)
 	}
 	if got := getDeployment(t, key).Spec.Template.Spec.Containers[0].Args[0]; got != "facebook/opt-125m" {
 		t.Errorf("vLLM args[0] = %q", got)

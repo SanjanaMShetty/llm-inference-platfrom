@@ -278,7 +278,7 @@ func TestAcceleratorConditionAppearsAndDisappears(t *testing.T) {
 	isvc.Spec.Accelerator = &v1alpha1.AcceleratorSpec{DeviceClassName: "gpu.example.com"}
 	st := buildStatus(v1alpha1.InferenceServiceStatus{}, isvc, observation{dep: depWith(1, 1)})
 	c := meta.FindStatusCondition(st.Conditions, v1alpha1.ConditionAcceleratorApplied)
-	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != "NotImplemented" {
+	if c == nil || c.Status != metav1.ConditionUnknown || c.Reason != "ClaimPending" {
 		t.Fatalf("AcceleratorApplied = %+v", c)
 	}
 	isvc.Spec.Accelerator = nil

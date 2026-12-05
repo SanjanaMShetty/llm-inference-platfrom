@@ -64,7 +64,7 @@ const (
 // InferenceServiceSpec is the desired state of a served model.
 //
 // +kubebuilder:validation:XValidation:rule="self.classification != 'Restricted' || self.backend == 'vLLM'",message="Restricted data requires a GPU-capable backend (vLLM); Ollama and fake are CPU-only"
-// +kubebuilder:validation:XValidation:rule="self.classification != 'Restricted' || (has(self.accelerator) && has(self.accelerator.deviceClassName))",message="Restricted data requires accelerator.deviceClassName"
+// +kubebuilder:validation:XValidation:rule="self.classification != 'Restricted' || (has(self.accelerator) && has(self.accelerator.deviceClassName) && !has(self.accelerator.sharedClaimName))",message="Restricted data requires a per-service accelerator.deviceClassName; shared claims are not allowed"
 // +kubebuilder:validation:XValidation:rule="self.backend != 'Ollama' || !has(self.modelCache) || !self.modelCache.preload",message="Ollama pulls its own models; set modelCache.preload to false"
 type InferenceServiceSpec struct {
 	// Model identifies the model to serve: a Hugging Face repo id for vLLM,
@@ -221,6 +221,14 @@ type AcceleratorSpec struct {
 	// +optional
 	DeviceClassName string `json:"deviceClassName,omitempty"`
 
+	// MinimumMemory is the minimum device memory capacity required by this service,
+	// for example "24Gi". It is evaluated by the DRA scheduler against the
+	// capacity advertised by the selected driver.
+	//
+	// +kubebuilder:validation:Pattern=`^[1-9][0-9]*(Ki|Mi|Gi|Ti)$`
+	// +optional
+	MinimumMemory string `json:"minimumMemory,omitempty"`
+
 	// SharedClaimName references a pre-created claim shared between services.
 	//
 	// +kubebuilder:validation:MinLength=1
@@ -374,6 +382,16 @@ type SyntheticSource struct {
 	Files int32 `json:"files,omitempty"`
 }
 
+// AllocatedDevice reports one device allocated to one pod by the DRA scheduler.
+type AllocatedDevice struct {
+	PodName   string `json:"podName"`
+	ClaimName string `json:"claimName"`
+	Driver    string `json:"driver"`
+	Pool      string `json:"pool"`
+	Device    string `json:"device"`
+	Node      string `json:"node"`
+}
+
 // InferenceServiceStatus reports what the cluster is actually doing.
 type InferenceServiceStatus struct {
 	// Phase summarizes the observed state.
@@ -393,6 +411,11 @@ type InferenceServiceStatus struct {
 	// ReadyReplicas is the number of replicas passing their readiness probe.
 	// +optional
 	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
+
+	// AllocatedDevices lists the DRA devices assigned to the service pods.
+	// It is empty until claims have been allocated by the scheduler.
+	// +optional
+	AllocatedDevices []AllocatedDevice `json:"allocatedDevices,omitempty"`
 
 	// Endpoint is the in-cluster base URL of the OpenAI-compatible API.
 	// +optional

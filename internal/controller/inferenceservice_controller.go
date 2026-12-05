@@ -9,6 +9,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -61,6 +62,8 @@ type InferenceServiceReconciler struct {
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaimtemplates,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaims,verbs=get;list;watch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=keda.sh,resources=scaledobjects,verbs=get;list;watch;create;update;patch;delete
@@ -107,7 +110,11 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	if applyErr == nil {
 		auto = r.reconcileAutoscaler(ctx, &isvc)
 	}
-	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, pvc: pvc, applyErr: applyErr, autoscaling: auto.condition})
+	allocatedDevices, err := r.allocatedDevices(ctx, pods)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("read allocated DRA devices: %w", err)
+	}
+	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, pvc: pvc, applyErr: applyErr, autoscaling: auto.condition, devices: allocatedDevices})
 	if !apiequality.Semantic.DeepEqual(isvc.Status, newStatus) {
 		isvc.Status = newStatus
 		if err := r.Status().Update(ctx, &isvc); err != nil {
@@ -126,6 +133,34 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 // applyChildren server-side-applies the Deployment and Service and returns the
 // Deployment as the API server now holds it.
 func (r *InferenceServiceReconciler) applyChildren(ctx context.Context, isvc *v1alpha1.InferenceService) (*appsv1.Deployment, error) {
+	claimTemplate, err := buildResourceClaimTemplate(isvc)
+	if err != nil {
+		return nil, err
+	}
+	if claimTemplate != nil {
+		if err := controllerutil.SetControllerReference(isvc, claimTemplate, r.Scheme); err != nil {
+			return nil, fmt.Errorf("set owner on ResourceClaimTemplate: %w", err)
+		}
+		claimPatch, err := serverSideApplyPatch(claimTemplate)
+		if err != nil {
+			return nil, fmt.Errorf("marshal ResourceClaimTemplate apply patch: %w", err)
+		}
+		if err := r.Patch(ctx, claimTemplate, claimPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+			return nil, fmt.Errorf("apply ResourceClaimTemplate: %w", err)
+		}
+	} else {
+		stale := &resourcev1.ResourceClaimTemplate{}
+		stale.Name = isvc.Name
+		stale.Namespace = isvc.Namespace
+		if err := r.Get(ctx, client.ObjectKey{Namespace: isvc.Namespace, Name: isvc.Name}, stale); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return nil, fmt.Errorf("get obsolete ResourceClaimTemplate: %w", err)
+			}
+		} else if err := r.Delete(ctx, stale); err != nil {
+			return nil, fmt.Errorf("delete obsolete ResourceClaimTemplate: %w", err)
+		}
+	}
+
 	dep, err := buildDeploymentWith(isvc, buildOptions{preloaderImage: r.PreloaderImage})
 	if err != nil {
 		return nil, err
@@ -278,6 +313,7 @@ func (r *InferenceServiceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.PersistentVolumeClaim{}).
+		Owns(&resourcev1.ResourceClaimTemplate{}).
 		// Pods are owned by a ReplicaSet, not by us, so map them by label.
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(podToInferenceService)).
 		Complete(r)
