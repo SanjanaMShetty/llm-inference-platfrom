@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	discoveryv1 "k8s.io/api/discovery/v1"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -86,6 +87,28 @@ func TestPriorityConditionRemovedWhenPriorityUnset(t *testing.T) {
 		if condition.Type == v1alpha1.ConditionPriorityApplied {
 			t.Fatalf("priority condition remains for unset priority: %#v", condition)
 		}
+	}
+}
+
+func TestHasReadyEndpointSliceConditions(t *testing.T) {
+	tests := []struct {
+		name      string
+		endpoints []discoveryv1.Endpoint
+		want      bool
+	}{
+		{name: "ready", endpoints: []discoveryv1.Endpoint{{Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true)}}}, want: true},
+		{name: "unknown readiness is treated as ready", endpoints: []discoveryv1.Endpoint{{}}, want: true},
+		{name: "not ready", endpoints: []discoveryv1.Endpoint{{Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(false)}}}, want: false},
+		{name: "terminating endpoint is ignored", endpoints: []discoveryv1.Endpoint{{Conditions: discoveryv1.EndpointConditions{Ready: ptr.To(true), Terminating: ptr.To(true)}}}, want: false},
+		{name: "empty slice", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			slices := []discoveryv1.EndpointSlice{{Endpoints: tt.endpoints}}
+			if got := hasReadyEndpoint(slices); got != tt.want {
+				t.Fatalf("hasReadyEndpoint() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

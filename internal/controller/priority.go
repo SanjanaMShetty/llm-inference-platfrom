@@ -6,6 +6,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -103,11 +104,11 @@ func (r *InferenceServiceReconciler) reconcilePriority(ctx context.Context, isvc
 		}
 		return priorityResult{condition: priorityCondition(isvc, metav1.ConditionUnknown, "EndpointPickerReadFailed", err.Error()), requeue: 15 * time.Second, err: err}
 	}
-	endpoints := &corev1.Endpoints{}
-	if err := r.Get(ctx, client.ObjectKey{Namespace: isvc.Namespace, Name: r.eppServiceName()}, endpoints); err != nil {
-		return priorityResult{condition: priorityCondition(isvc, metav1.ConditionUnknown, "EndpointPickerEndpointsReadFailed", err.Error()), requeue: 15 * time.Second, err: err}
+	endpointSlices := &discoveryv1.EndpointSliceList{}
+	if err := r.List(ctx, endpointSlices, client.InNamespace(isvc.Namespace), client.MatchingLabels{discoveryv1.LabelServiceName: epp.Name}); err != nil {
+		return priorityResult{condition: priorityCondition(isvc, metav1.ConditionUnknown, "EndpointPickerEndpointSlicesReadFailed", err.Error()), requeue: 15 * time.Second, err: err}
 	}
-	if !hasReadyEndpoint(endpoints) {
+	if !hasReadyEndpoint(endpointSlices.Items) {
 		return priorityResult{condition: priorityCondition(isvc, metav1.ConditionFalse, "EndpointPickerNotReady", "priority objective is stored, but the endpoint picker has no ready endpoints"), requeue: 15 * time.Second}
 	}
 	return priorityResult{condition: priorityCondition(isvc, metav1.ConditionTrue, "PriorityApplied", fmt.Sprintf("priority %d is stored in an InferenceObjective and endpoint picker %q has ready endpoints; its flowControl feature gate must be enabled", *isvc.Spec.Priority, epp.Name)), requeue: 30 * time.Second}
@@ -196,10 +197,14 @@ func buildInferenceObjective(isvc *v1alpha1.InferenceService) *unstructured.Unst
 	}}
 }
 
-func hasReadyEndpoint(endpoints *corev1.Endpoints) bool {
-	for _, subset := range endpoints.Subsets {
-		if len(subset.Addresses) > 0 {
-			return true
+func hasReadyEndpoint(slices []discoveryv1.EndpointSlice) bool {
+	for _, slice := range slices {
+		for _, endpoint := range slice.Endpoints {
+			ready := endpoint.Conditions.Ready == nil || *endpoint.Conditions.Ready
+			terminating := endpoint.Conditions.Terminating != nil && *endpoint.Conditions.Terminating
+			if ready && !terminating {
+				return true
+			}
 		}
 	}
 	return false
