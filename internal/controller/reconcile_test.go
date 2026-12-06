@@ -459,8 +459,8 @@ func TestSteadyStateMakesNoEffectiveWrites(t *testing.T) {
 	if d.creates != 0 || d.updates != 0 || d.deletes != 0 || d.statusWrites != 0 {
 		t.Errorf("steady state wrote: %+v, want no creates, updates, deletes or status writes", d)
 	}
-	if d.patches != 2*rounds {
-		t.Errorf("apply patches = %d over %d reconciles, want %d (one for the Deployment and one for the Service)", d.patches, rounds, 2*rounds)
+	if d.patches != 3*rounds {
+		t.Errorf("apply patches = %d over %d reconciles, want %d (one each for the InferencePool, Deployment, and Service)", d.patches, rounds, 3*rounds)
 	}
 	t.Logf("steady state, per reconcile: %d server-side apply requests (no-ops: resourceVersion unchanged), %d status writes, %d creates/updates/deletes",
 		d.patches/rounds, d.statusWrites/rounds, d.creates+d.updates+d.deletes)

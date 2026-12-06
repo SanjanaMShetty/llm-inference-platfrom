@@ -59,6 +59,8 @@ const (
 	ConditionModelCacheReady = "ModelCacheReady"
 	// ConditionAutoscaling reports whether KEDA accepted and can run the scaler.
 	ConditionAutoscaling = "Autoscaling"
+	// ConditionPriorityApplied reports whether the router can read the service's priority objective.
+	ConditionPriorityApplied = "PriorityApplied"
 )
 
 // InferenceServiceSpec is the desired state of a served model.
@@ -78,6 +80,14 @@ type InferenceServiceSpec struct {
 	//
 	// +kubebuilder:validation:Enum=vLLM;Ollama;fake
 	Backend Backend `json:"backend"`
+
+	// Priority is the request service objective for llm-d flow control. Higher
+	// numbers are served before lower numbers when the pool is saturated. The
+	// router treats an unset priority as zero.
+	// +kubebuilder:validation:Minimum=-1000
+	// +kubebuilder:validation:Maximum=1000
+	// +optional
+	Priority *int32 `json:"priority,omitempty"`
 
 	// Image is the container image of the model server. It is required and has no
 	// default so that no image tag is ever chosen on your behalf.

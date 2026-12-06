@@ -8,7 +8,8 @@
       "maxClassification": 2,
       "requestsPerMinute": 60,
       "maxConcurrent": 4,
-      "tokenQuotaPerHour": 100000
+      "tokenQuotaPerHour": 100000,
+      "inferenceObjective": "demo-fake"
     }
   },
   "backends": [
@@ -22,7 +23,8 @@
       "capabilities": ["chat", "streaming"],
       "latencyMs": 500,
       "hourlyCost": 0.05,
-      "supportsPrefixSalt": false
+      "supportsPrefixSalt": false,
+      "inferenceObjective": "interactive"
     }
   ]
 }

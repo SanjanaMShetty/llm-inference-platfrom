@@ -25,6 +25,7 @@ type backendFixture struct {
 	capabilities       []string
 	healthStatus       int
 	supportsPrefixSalt bool
+	inferenceObjective string
 	handler            http.HandlerFunc
 }
 
@@ -88,7 +89,7 @@ func makeFixtureBackend(index int, fixture backendFixture) (Backend, *atomic.Int
 		Name: fmt.Sprintf("backend-%d", index), Model: fixture.model, URL: backendServer.URL,
 		Identity: fixture.identity, Generation: fixture.generation,
 		Classification: fixture.classification, Capabilities: fixture.capabilities,
-		LatencyMS: 100, HourlyCost: 0.12, SupportsPrefixSalt: fixture.supportsPrefixSalt,
+		LatencyMS: 100, HourlyCost: 0.12, SupportsPrefixSalt: fixture.supportsPrefixSalt, InferenceObjective: fixture.inferenceObjective,
 	}
 	return backend, count, backendServer
 }
@@ -215,6 +216,55 @@ func TestTenantCacheIsolationAndPrefixSalt(t *testing.T) {
 	gotSalts, _ := salts.Load().([]string)
 	if len(gotSalts) != 2 || gotSalts[0] == "" || gotSalts[1] == "" || gotSalts[0] == gotSalts[1] {
 		t.Fatalf("prefix salts = %v, want distinct non-empty tenant salts", gotSalts)
+	}
+}
+
+func TestFlowControlHeadersUseAuthenticatedTenant(t *testing.T) {
+	var objective, fairness, ttl string
+	fixture := standardBackend()
+	fixture.inferenceObjective = "backend-default"
+	fixture.handler = func(w http.ResponseWriter, r *http.Request) {
+		objective = r.Header.Get("x-llm-d-inference-objective")
+		fairness = r.Header.Get("x-llm-d-inference-fairness-id")
+		ttl = r.Header.Get("x-llm-d-inference-ttl")
+		writeFixtureResponse(w)
+	}
+	policies := standardPolicies()
+	policy := policies["tenant-a"]
+	policy.InferenceObjective = "interactive"
+	policies["tenant-a"] = policy
+	f := newGatewayFixture(t, []backendFixture{fixture}, policies, 20, time.Minute)
+	res, _ := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", map[string]any{
+		"gateway_requirements": map[string]any{"maxWaitMs": 1500},
+	}, map[string]string{
+		"x-llm-d-inference-objective":   "caller-priority",
+		"x-llm-d-inference-fairness-id": "tenant-b",
+		"x-llm-d-inference-ttl":         "1h",
+	})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("gateway status = %d, want 200", res.StatusCode)
+	}
+	if objective != "interactive" {
+		t.Fatalf("objective header = %q, want trusted tenant objective", objective)
+	}
+	if fairness != "tenant-a" {
+		t.Fatalf("fairness header = %q, want authenticated tenant", fairness)
+	}
+	if ttl != "1.5s" {
+		t.Fatalf("TTL header = %q, want 1.5s from validated body field", ttl)
+	}
+}
+
+func TestGatewayRejectsWaitBudgetAboveFiveMinutes(t *testing.T) {
+	f := newGatewayFixture(t, []backendFixture{standardBackend()}, standardPolicies(), 20, time.Minute)
+	res, _ := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", map[string]any{
+		"gateway_requirements": map[string]any{"maxWaitMs": 300001},
+	}, nil)
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for an excessive wait budget", res.StatusCode)
+	}
+	if got := f.backendCalls[0].Load(); got != 0 {
+		t.Fatalf("backend calls = %d, want 0", got)
 	}
 }
 

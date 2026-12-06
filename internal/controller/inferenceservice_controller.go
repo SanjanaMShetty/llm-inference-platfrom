@@ -54,6 +54,11 @@ type InferenceServiceReconciler struct {
 	PreloaderImage string
 	// RESTMapper discovers whether the optional KEDA ScaledObject API is installed.
 	RESTMapper meta.RESTMapper
+	// EndpointPickerService is the same-namespace llm-d EPP Service referenced by
+	// generated InferencePools. The standalone router chart defaults to release-epp.
+	EndpointPickerService string
+	// EndpointPickerPort is the EPP gRPC service port (9002 in llm-d-router v1.1.0).
+	EndpointPickerPort int32
 }
 
 // +kubebuilder:rbac:groups=inference.llmplatform.dev,resources=inferenceservices,verbs=get;list;watch;update;patch
@@ -66,7 +71,10 @@ type InferenceServiceReconciler struct {
 // +kubebuilder:rbac:groups=resource.k8s.io,resources=resourceclaims,verbs=get;list;watch
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
+// +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
 // +kubebuilder:rbac:groups=keda.sh,resources=scaledobjects,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=inference.networking.k8s.io,resources=inferencepools,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=llm-d.ai,resources=inferenceobjectives,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile drives one InferenceService toward its spec and records the result.
 func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -107,14 +115,16 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	}
 
 	auto := autoscalingResult{condition: autoCondition(&isvc, metav1.ConditionUnknown, "WaitingForDeployment", "waiting for the InferenceService Deployment to reconcile")}
+	priority := priorityResult{}
 	if applyErr == nil {
 		auto = r.reconcileAutoscaler(ctx, &isvc)
+		priority = r.reconcilePriority(ctx, &isvc)
 	}
 	allocatedDevices, err := r.allocatedDevices(ctx, pods)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("read allocated DRA devices: %w", err)
 	}
-	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, pvc: pvc, applyErr: applyErr, autoscaling: auto.condition, devices: allocatedDevices})
+	newStatus := buildStatus(isvc.Status, &isvc, observation{dep: dep, pods: pods, pvc: pvc, applyErr: applyErr, autoscaling: auto.condition, priority: priority.condition, devices: allocatedDevices})
 	if !apiequality.Semantic.DeepEqual(isvc.Status, newStatus) {
 		isvc.Status = newStatus
 		if err := r.Status().Update(ctx, &isvc); err != nil {
@@ -127,7 +137,14 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	if applyErr != nil {
 		return ctrl.Result{}, applyErr
 	}
-	return ctrl.Result{RequeueAfter: auto.requeue}, auto.err
+	if priority.err != nil {
+		return ctrl.Result{RequeueAfter: priority.requeue}, priority.err
+	}
+	requeue := auto.requeue
+	if priority.requeue > 0 && (requeue == 0 || priority.requeue < requeue) {
+		requeue = priority.requeue
+	}
+	return ctrl.Result{RequeueAfter: requeue}, auto.err
 }
 
 // applyChildren server-side-applies the Deployment and Service and returns the

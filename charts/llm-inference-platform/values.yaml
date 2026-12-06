@@ -7,6 +7,10 @@ preloaderImage:
   repository: llm-platform-preloader
   tag: dev
   pullPolicy: IfNotPresent
+endpointPicker:
+  # Install llm-d-router in each namespace that contains InferenceServices.
+  serviceName: llm-d-router-epp
+  grpcPort: 9002
 leaderElection: true
 metrics:
   enabled: true

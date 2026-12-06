@@ -38,6 +38,8 @@ spec:
             - --metrics-bind-address={{ if .Values.metrics.enabled }}:8080{{ else }}0{{ end }}
             - --health-probe-bind-address=:8081
             - --preloader-image={{ .Values.preloaderImage.repository }}:{{ .Values.preloaderImage.tag }}
+            - --endpoint-picker-service={{ .Values.endpointPicker.serviceName }}
+            - --endpoint-picker-port={{ .Values.endpointPicker.grpcPort }}
           ports:
             {{- if .Values.metrics.enabled }}
             - name: metrics

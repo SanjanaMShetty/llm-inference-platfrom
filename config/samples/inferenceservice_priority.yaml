@@ -1,0 +1,17 @@
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata:
+  name: demo-fake
+  namespace: m7
+spec:
+  model: fake-llm
+  backend: fake
+  image: fakebackend:dev
+  classification: Internal
+  extraArgs:
+    - --max-concurrency=1
+    - --first-token-delay=500ms
+    - --tokens-per-second=20
+    - --default-max-tokens=24
+  # Higher numbers are served first when llm-d flow control queues requests.
+  priority: 100

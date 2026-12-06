@@ -25,6 +25,8 @@ spec:
             - --metrics-bind-address=:8080
             - --health-probe-bind-address=:8081
             - --preloader-image=llm-platform-preloader:dev
+            - --endpoint-picker-service=llm-d-router-epp
+            - --endpoint-picker-port=9002
           ports:
             - name: metrics
               containerPort: 8080

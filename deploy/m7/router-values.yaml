@@ -1,0 +1,75 @@
+# llm-d-router v1.1.0 standalone Envoy router for the M7 fake-backend scenario.
+# Install this release in the same namespace as the InferenceService because
+# InferencePool endpointPickerRef is a same-namespace Service reference.
+router:
+  inferencePool:
+    # The llm-platform operator owns one pool per InferenceService.
+    create: false
+  modelServers:
+    matchLabels:
+      llm-platform.io/inference-service: demo-fake
+    type: vllm
+    targetPorts:
+      - number: 8000
+  epp:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+    pluginsConfigFile: m7-flow-control.yaml
+    pluginsConfig:
+      apiVersion: llm-d.ai/v1
+      kind: EndpointPickerConfig
+      featureGates:
+        - flowControl
+      plugins:
+        - type: queue-scorer
+        - type: kv-cache-utilization-scorer
+        - type: prefix-cache-scorer
+        - type: metrics-data-source
+          parameters:
+            scheme: http
+            path: /metrics
+            port: 9090
+        - type: core-metrics-extractor
+        - type: round-robin-fairness-policy
+        - type: fcfs-ordering-policy
+        - type: concurrency-detector
+          parameters:
+            maxConcurrency: 1
+            concurrencyMode: requests
+            headroom: 0.0
+      schedulingProfiles:
+        - name: default
+          plugins:
+            - pluginRef: queue-scorer
+              weight: 2
+            - pluginRef: kv-cache-utilization-scorer
+              weight: 2
+            - pluginRef: prefix-cache-scorer
+              weight: 3
+      flowControl:
+        saturationDetector:
+          pluginRef: concurrency-detector
+        maxRequests: "32"
+        maxBytes: 32Mi
+        defaultRequestTTL: 10s
+        priorityBands:
+          - priority: 100
+            maxRequests: "16"
+            fairnessPolicyRef: round-robin-fairness-policy
+            orderingPolicyRef: fcfs-ordering-policy
+          - priority: 0
+            maxRequests: "16"
+            fairnessPolicyRef: round-robin-fairness-policy
+            orderingPolicyRef: fcfs-ordering-policy
+  proxy:
+    enabled: true
+    proxyType: envoy
+    mode: service
+    replicas: 1
+    # Never silently bypass the queue and priority policy if EPP is unavailable.
+    failOpen: false

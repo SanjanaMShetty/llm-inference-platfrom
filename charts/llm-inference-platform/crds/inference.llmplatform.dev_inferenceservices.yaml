@@ -314,6 +314,15 @@ spec:
                     caches
                   rule: self.persistence == 'Persistent' || !(has(self.storageClassName)
                     || has(self.accessMode))
+              priority:
+                description: |-
+                  Priority is the request service objective for llm-d flow control. Higher
+                  numbers are served before lower numbers when the pool is saturated. The
+                  router treats an unset priority as zero.
+                format: int32
+                maximum: 1000
+                minimum: -1000
+                type: integer
               resources:
                 description: Resources are CPU and memory hints for the model server
                   container.

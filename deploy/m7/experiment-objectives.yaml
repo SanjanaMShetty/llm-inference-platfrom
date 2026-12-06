@@ -1,0 +1,19 @@
+apiVersion: llm-d.ai/v1
+kind: InferenceObjective
+metadata:
+  name: interactive
+  namespace: m7
+spec:
+  priority: 100
+  poolRefs:
+    - name: demo-fake
+---
+apiVersion: llm-d.ai/v1
+kind: InferenceObjective
+metadata:
+  name: batch
+  namespace: m7
+spec:
+  priority: 0
+  poolRefs:
+    - name: demo-fake

@@ -27,7 +27,7 @@ ENVTEST_ASSETS   = KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VER
 .DEFAULT_GOAL := help
 .PHONY: help deps build test test-unit test-run cover vet fmt fmt-check lint check generate manifests verify-generated sync-chart-crds chart-lint m3-e2e m4-e2e \
 	run-fake image cluster load-image deploy smoke undeploy install-crds uninstall-crds run-operator \
-	operator-image operator-deploy operator-undeploy e2e measure-ready \
+	operator-image operator-deploy operator-undeploy e2e measure-ready m7-priority m7-fairness \
 	preloader-image preloader-load test-cache e2e-m2 measure-cache clean
 
 help: ## Show this help
@@ -175,6 +175,12 @@ m3-e2e: ## Exercise Helm install, operator readiness, metrics, and uninstall in 
 
 m4-e2e: ## Exercise KEDA autoscaling on a synthetic load ramp in kind
 	CLUSTER_NAME=$(M4_CLUSTER_NAME) bash ./hack/e2e-m4.sh
+
+m7-priority: ## Run the M7 priority-ordering experiment against the forwarded llm-d proxy
+	bash ./hack/m7-priority.sh
+
+m7-fairness: ## Compare equal-priority tenant service counts and client wait through llm-d
+	bash ./hack/m7-fairness.sh
 
 clean: ## Delete the kind cluster and local build output
 	-kind delete cluster --name $(CLUSTER_NAME)
