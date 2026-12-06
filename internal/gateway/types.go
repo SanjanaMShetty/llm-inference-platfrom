@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type TenantPolicy struct {
@@ -19,6 +21,9 @@ type TenantPolicy struct {
 	RequestsPerMinute int      `json:"requestsPerMinute"`
 	MaxConcurrent     int      `json:"maxConcurrent"`
 	TokenQuotaPerHour int64    `json:"tokenQuotaPerHour"`
+	// InferenceObjective is selected from trusted tenant policy, never from a
+	// caller-supplied header. Empty lets the configured backend objective apply.
+	InferenceObjective string `json:"inferenceObjective,omitempty"`
 }
 type Backend struct {
 	Name               string   `json:"name"`
@@ -31,6 +36,9 @@ type Backend struct {
 	LatencyMS          int      `json:"latencyMs"`
 	HourlyCost         float64  `json:"hourlyCost"`
 	SupportsPrefixSalt bool     `json:"supportsPrefixSalt"`
+	// InferenceObjective is the llm-d objective stamped on routed requests. Empty
+	// means use the EPP's default priority band.
+	InferenceObjective string `json:"inferenceObjective,omitempty"`
 }
 type Config struct {
 	Listen          string                  `json:"listen"`
@@ -137,6 +145,9 @@ func validateTenantPolicies(c *Config) error {
 		if id == "" || policy.MaxConcurrent < 1 || policy.RequestsPerMinute < 1 || policy.TokenQuotaPerHour < 1 {
 			return fmt.Errorf("tenant %s has invalid limits", id)
 		}
+		if policy.InferenceObjective != "" && len(validation.IsDNS1123Subdomain(policy.InferenceObjective)) > 0 {
+			return fmt.Errorf("tenant %s has invalid inferenceObjective", id)
+		}
 	}
 	return nil
 }
@@ -152,6 +163,9 @@ func validateBackends(c *Config) error {
 		}
 		if backend.Name == "" || backend.Model == "" || backend.Identity == "" || backend.Generation == "" {
 			return errors.New("backend requires name, model, identity, and generation")
+		}
+		if backend.InferenceObjective != "" && len(validation.IsDNS1123Subdomain(backend.InferenceObjective)) > 0 {
+			return fmt.Errorf("backend %s has invalid inferenceObjective", backend.Name)
 		}
 	}
 	return nil

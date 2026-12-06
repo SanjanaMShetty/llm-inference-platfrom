@@ -20,6 +20,9 @@ the experiment that backs it. Delete claims you cannot back. Status is one of:
 | C-401 | Under a staged synthetic ramp, a new replica becomes Ready before p95 TTFT crosses its configured target | `experiments/m4-autoscaling` | planned | |
 | C-402 | The operator reports KEDA absence and unsupported backend metrics without resetting the Deployment below `minReplicas` | `experiments/m4-autoscaling`; `TestReconcileWithoutKEDAKeepsMinimumReplicasAndReportsMissingDependency`; `TestBackendWithoutMetricsStaysAtMinimumAndReportsReason` | planned | |
 
+| C-701 | Under a saturated shared pool, a higher-priority request completes before queued lower-priority requests, and expired low-priority work receives 429/timeout while high-priority work is served | `experiments/m7-priority-flow-control` | planned | |
+| C-702 | At equal priority, llm-d fairness gives two tenant flows comparable served counts under the same burst | `experiments/m7-priority-flow-control` | planned | |
+
 ## Rules
 
 1. Write the claim first, then design the experiment.

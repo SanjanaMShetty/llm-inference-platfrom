@@ -30,6 +30,7 @@ type requestMeta struct {
 	Classification  int      `json:"classification"`
 	Capabilities    []string `json:"capabilities"`
 	LatencyBudgetMS int      `json:"latencyBudgetMs"`
+	MaxWaitMS       int      `json:"maxWaitMs"`
 }
 
 const (
@@ -142,6 +143,10 @@ func (s *Server) parseInferenceRequest(w http.ResponseWriter, r *http.Request) (
 		return inferenceRequest{}, false
 	}
 	meta := parseRequestMeta(body)
+	if meta.MaxWaitMS < 0 || meta.MaxWaitMS > int((5*time.Minute)/time.Millisecond) {
+		http.Error(w, "maxWaitMs must be between 0 and 300000", http.StatusBadRequest)
+		return inferenceRequest{}, false
+	}
 	if meta.Classification > policy.MaxClassification {
 		http.Error(w, "classification exceeds tenant policy", http.StatusForbidden)
 		return inferenceRequest{}, false
@@ -183,6 +188,7 @@ func parseRequestMeta(body map[string]any) requestMeta {
 	}
 	meta.Classification = int(number(requirements["classification"]))
 	meta.LatencyBudgetMS = int(number(requirements["latencyBudgetMs"]))
+	meta.MaxWaitMS = int(number(requirements["maxWaitMs"]))
 	capabilities, ok := requirements["capabilities"].([]any)
 	if !ok {
 		return meta
@@ -253,6 +259,19 @@ func (s *Server) forwardInference(w http.ResponseWriter, ctx context.Context, re
 		return
 	}
 	backendRequest.Header.Set(contentTypeHeader, contentTypeJSON)
+	objective := request.policy.InferenceObjective
+	if objective == "" {
+		objective = request.backend.InferenceObjective
+	}
+	if objective != "" {
+		backendRequest.Header.Set("x-llm-d-inference-objective", objective)
+	}
+	if request.meta.MaxWaitMS > 0 {
+		backendRequest.Header.Set("x-llm-d-inference-ttl", (time.Duration(request.meta.MaxWaitMS) * time.Millisecond).String())
+	}
+	// The tenant comes from the API key lookup in parseInferenceRequest. Never
+	// forward a caller-provided fairness identity to the endpoint picker.
+	backendRequest.Header.Set("x-llm-d-inference-fairness-id", request.tenant)
 	if request.backend.SupportsPrefixSalt {
 		backendRequest.Header.Set("X-Prefix-Cache-Salt", s.prefixSalt(request.tenant, request.meta.Classification))
 	}
@@ -296,7 +315,7 @@ func successfulResponse(status int) bool {
 }
 
 func (s *Server) forwardStream(w http.ResponseWriter, response *http.Response, request inferenceRequest, res reservation, started time.Time) {
-	tokens, ttft, complete := s.relaySSE(w, response)
+	tokens, ttft, complete := s.relaySSE(w, response, started)
 	if complete {
 		s.finishRequest(request.tenant, res, tokens, float64(ttft.Microseconds())/1000, time.Since(started), request.backend.HourlyCost)
 	}
@@ -368,7 +387,7 @@ func (s *Server) route(model string, m requestMeta) *Backend {
 	sortedBackends(xs)
 	return &xs[0]
 }
-func (s *Server) relaySSE(w http.ResponseWriter, resp *http.Response) (int64, time.Duration, bool) {
+func (s *Server) relaySSE(w http.ResponseWriter, resp *http.Response, started time.Time) (int64, time.Duration, bool) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -379,7 +398,6 @@ func (s *Server) relaySSE(w http.ResponseWriter, resp *http.Response) (int64, ti
 	}
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 4096), 1<<20)
-	start := time.Now()
 	var first time.Duration
 	var tokens int64
 	done := false
@@ -404,7 +422,7 @@ func (s *Server) relaySSE(w http.ResponseWriter, resp *http.Response) (int64, ti
 				}
 				for _, c := range ev.Choices {
 					if c.Delta["content"] != nil && first == 0 {
-						first = time.Since(start)
+						first = time.Since(started)
 					}
 				}
 			}

@@ -63,6 +63,7 @@ type observation struct {
 	pvc         *corev1.PersistentVolumeClaim
 	applyErr    error
 	autoscaling metav1.Condition
+	priority    metav1.Condition
 	devices     []v1alpha1.AllocatedDevice
 }
 
@@ -278,6 +279,19 @@ func buildStatus(old v1alpha1.InferenceServiceStatus, isvc *v1alpha1.InferenceSe
 	autoscaling.Reason = sanitizeReason(autoscaling.Reason)
 	autoscaling.Message = truncate(autoscaling.Message)
 	meta.SetStatusCondition(&st.Conditions, autoscaling)
+	if isvc.Spec.Priority != nil {
+		priority := obs.priority
+		if priority.Type == "" {
+			priority = metav1.Condition{Type: v1alpha1.ConditionPriorityApplied, Status: metav1.ConditionUnknown, Reason: "NotObserved", Message: "the operator has not checked whether llm-d can read this priority"}
+		}
+		priority.Type = v1alpha1.ConditionPriorityApplied
+		priority.ObservedGeneration = gen
+		priority.Reason = sanitizeReason(priority.Reason)
+		priority.Message = truncate(priority.Message)
+		meta.SetStatusCondition(&st.Conditions, priority)
+	} else {
+		meta.RemoveStatusCondition(&st.Conditions, v1alpha1.ConditionPriorityApplied)
+	}
 	return st
 }
 
