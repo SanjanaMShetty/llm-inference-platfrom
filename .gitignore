@@ -8,3 +8,13 @@ coverage.out
 experiments/**/environment.txt.local
 experiments/m4-autoscaling/raw/*
 !experiments/m4-autoscaling/raw/.gitkeep
+
+# Terraform working state and local evidence-environment configuration
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infra/terraform/envs/evidence/backend.hcl
+infra/terraform/envs/evidence/terraform.tfvars
+infra/terraform/envs/evidence/evidence.tfplan
+experiments/m8-cloud-gpu/raw/.latest-run

@@ -41,7 +41,12 @@ func profileFor(b v1alpha1.Backend) (backendProfile, error) {
 			// With a preloaded cache the server is pointed at the local model directory
 			// instead of a model id, and told not to reach for the network.
 			args: func(spec *v1alpha1.InferenceServiceSpec) []string {
-				return []string{modelRef(spec), "--host", "0.0.0.0", "--port", "8000"}
+				args := []string{modelRef(spec), "--host", "0.0.0.0", "--port", "8000"}
+				if preloadEnabled(spec) {
+					// Clients and the gateway keep using the model ID after the weights move to a local path.
+					args = append(args, "--served-model-name", spec.Model)
+				}
+				return args
 			},
 			env: func(spec *v1alpha1.InferenceServiceSpec) []corev1.EnvVar {
 				switch {

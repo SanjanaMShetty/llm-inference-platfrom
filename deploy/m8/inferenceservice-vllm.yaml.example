@@ -1,0 +1,23 @@
+# Replace the vLLM image with a pinned version verified for the chosen EKS
+# version, NVIDIA driver, and model; the DRA chart creates gpu.nvidia.com DeviceClass.
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata:
+  name: demo-vllm
+  namespace: m8
+spec:
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  backend: vLLM
+  image: vllm/vllm-openai:replace-with-pinned-tag
+  classification: Internal
+  priority: 100
+  accelerator:
+    deviceClassName: gpu.nvidia.com
+    minimumMemory: 1Gi
+  weightLoadTimeSeconds: 600
+  autoscaling:
+    minReplicas: 1
+    maxReplicas: 1
+  resources:
+    cpu: "2"
+    memory: 10Gi

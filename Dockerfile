@@ -3,7 +3,9 @@
 ARG GO_VERSION=1.26
 FROM golang:${GO_VERSION} AS build
 WORKDIR /src
-COPY . .
+COPY go.mod go.sum ./
+COPY cmd/fakebackend ./cmd/fakebackend
+COPY internal/fakebackend ./internal/fakebackend
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/fakebackend ./cmd/fakebackend
 
 FROM gcr.io/distroless/static:nonroot

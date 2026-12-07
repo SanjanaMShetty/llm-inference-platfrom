@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,12 +16,19 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
+const (
+	classificationPublic = iota + 1
+	classificationInternal
+	classificationRestricted
+)
+
 type TenantPolicy struct {
 	AllowedModels     []string `json:"allowedModels"`
 	MaxClassification int      `json:"maxClassification"`
 	RequestsPerMinute int      `json:"requestsPerMinute"`
 	MaxConcurrent     int      `json:"maxConcurrent"`
-	TokenQuotaPerHour int64    `json:"tokenQuotaPerHour"`
+	// TokenQuotaPerHour bounds generated completion tokens per UTC admission hour.
+	TokenQuotaPerHour int64 `json:"tokenQuotaPerHour"`
 	// InferenceObjective is selected from trusted tenant policy, never from a
 	// caller-supplied header. Empty lets the configured backend objective apply.
 	InferenceObjective string `json:"inferenceObjective,omitempty"`
@@ -36,6 +44,11 @@ type Backend struct {
 	LatencyMS          int      `json:"latencyMs"`
 	HourlyCost         float64  `json:"hourlyCost"`
 	SupportsPrefixSalt bool     `json:"supportsPrefixSalt"`
+	// HealthMode defaults to the backend's JSON identity endpoint.
+	HealthMode      string `json:"healthMode,omitempty"`
+	HealthURL       string `json:"healthURL,omitempty"`
+	HealthNamespace string `json:"healthNamespace,omitempty"`
+	HealthService   string `json:"healthService,omitempty"`
 	// InferenceObjective is the llm-d objective stamped on routed requests. Empty
 	// means use the EPP's default priority band.
 	InferenceObjective string `json:"inferenceObjective,omitempty"`
@@ -145,6 +158,9 @@ func validateTenantPolicies(c *Config) error {
 		if id == "" || policy.MaxConcurrent < 1 || policy.RequestsPerMinute < 1 || policy.TokenQuotaPerHour < 1 {
 			return fmt.Errorf("tenant %s has invalid limits", id)
 		}
+		if policy.MaxClassification < 0 || policy.MaxClassification > classificationRestricted {
+			return fmt.Errorf("tenant %s has invalid maxClassification", id)
+		}
 		if policy.InferenceObjective != "" && len(validation.IsDNS1123Subdomain(policy.InferenceObjective)) > 0 {
 			return fmt.Errorf("tenant %s has invalid inferenceObjective", id)
 		}
@@ -156,19 +172,52 @@ func validateBackends(c *Config) error {
 	if len(c.Backends) == 0 {
 		return errors.New("at least one backend is required")
 	}
+	names := make(map[string]struct{}, len(c.Backends))
 	for _, backend := range c.Backends {
-		backendURL, err := url.Parse(backend.URL)
-		if err != nil || (backendURL.Scheme != "http" && backendURL.Scheme != "https") || backendURL.Host == "" {
+		if !validBackendURL(backend.URL) {
 			return fmt.Errorf("backend %s has invalid URL", backend.Name)
 		}
 		if backend.Name == "" || backend.Model == "" || backend.Identity == "" || backend.Generation == "" {
 			return errors.New("backend requires name, model, identity, and generation")
+		}
+		if _, exists := names[backend.Name]; exists {
+			return fmt.Errorf("backend name %q is duplicated", backend.Name)
+		}
+		names[backend.Name] = struct{}{}
+		if backend.Classification < 0 || backend.Classification > classificationRestricted {
+			return fmt.Errorf("backend %s has invalid classification", backend.Name)
+		}
+		if err := validateHealthMode(backend); err != nil {
+			return err
 		}
 		if backend.InferenceObjective != "" && len(validation.IsDNS1123Subdomain(backend.InferenceObjective)) > 0 {
 			return fmt.Errorf("backend %s has invalid inferenceObjective", backend.Name)
 		}
 	}
 	return nil
+}
+
+func validBackendURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" &&
+		u.User == nil && u.RawQuery == "" && u.Fragment == ""
+}
+
+func validateHealthMode(b Backend) error {
+	switch b.HealthMode {
+	case "":
+		if b.HealthURL == "" && b.HealthNamespace == "" && b.HealthService == "" {
+			return nil
+		}
+	case kubernetesVLLMHealth:
+		gen, err := strconv.ParseInt(b.Generation, 10, 64)
+		if err == nil && gen > 0 && b.Identity == b.Model && validBackendURL(b.HealthURL) &&
+			len(validation.IsDNS1123Label(b.HealthNamespace)) == 0 &&
+			len(validation.IsDNS1035Label(b.HealthService)) == 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("backend %s has invalid health configuration for mode %q", b.Name, b.HealthMode)
 }
 
 func authenticate(c *Config, bearer string) (identity, bool) {

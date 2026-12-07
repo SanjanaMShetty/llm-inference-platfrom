@@ -159,7 +159,7 @@ func TestAutoscalerMissingKEDAIsGraceful(t *testing.T) {
 	isvc.UID = "test-uid"
 	isvc.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{MinReplicas: 1, MaxReplicas: 4}
 	r := &InferenceServiceReconciler{Client: client, Scheme: testScheme, RESTMapper: meta.NewDefaultRESTMapper([]schema.GroupVersion{})}
-	got := r.reconcileAutoscaler(context.Background(), isvc)
+	got := r.reconcileAutoscaler(context.Background(), isvc, nil)
 	if got.err != nil || got.condition.Status != metav1.ConditionUnknown || got.condition.Reason != "KEDANotInstalled" || got.requeue == 0 {
 		t.Fatalf("result = %+v, want Unknown/KEDANotInstalled and retry without an error", got)
 	}
@@ -172,7 +172,7 @@ func TestBackendWithoutMetricsDoesNotCreateScaler(t *testing.T) {
 	isvc.Spec.Backend = v1alpha1.BackendOllama
 	isvc.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{MinReplicas: 2, MaxReplicas: 4}
 	r := &InferenceServiceReconciler{Client: client, Scheme: testScheme}
-	got := r.reconcileAutoscaler(context.Background(), isvc)
+	got := r.reconcileAutoscaler(context.Background(), isvc, nil)
 	if got.err != nil || got.condition.Status != metav1.ConditionFalse || got.condition.Reason != "MetricsUnavailable" {
 		t.Fatalf("result = %+v, want False/MetricsUnavailable without a reconcile error", got)
 	}

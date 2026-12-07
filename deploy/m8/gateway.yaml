@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: m8-llm-gateway
+  namespace: m8
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: m8-llm-gateway
+  template:
+    metadata:
+      labels:
+        app: m8-llm-gateway
+    spec:
+      serviceAccountName: m8-llm-gateway
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: llm-platform-gateway:dev
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: GATEWAY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: m8-gateway-secrets
+                  key: GATEWAY_SECRET
+            - name: GATEWAY_API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: m8-gateway-secrets
+                  key: GATEWAY_API_KEYS
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: m8-gateway-secrets
+                  key: REDIS_PASSWORD
+          volumeMounts:
+            - name: gateway-config
+              mountPath: /etc/llm-platform
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: 32Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: gateway-config
+          configMap:
+            name: m8-gateway-config

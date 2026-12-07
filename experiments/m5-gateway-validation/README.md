@@ -40,7 +40,7 @@ Negative differences in an individual pair reflect local scheduling and measurem
 
 ## Sustainable-rate interval
 
-A clean Redis database was used for one 3-second gateway load sweep at each rate, using raw/gateway.targets. The last rate with all HTTP 200 responses was 700 requests/second (2,100 requests, p95 48.287 ms). The first failing rate was 1,000 requests/second (3,000 requests; 2,876 HTTP 200 and 124 HTTP 429; p95 320.215 ms). Report the observed knee as **700–1,000 requests/second** on this setup. At 1,500 requests/second, 5.2% succeeded; at 2,000 requests/second, all requests received 429 responses.
+A clean Redis database was used for one 3-second gateway load sweep at each rate, using the request shape in raw/gateway.targets. Its example authorization value is redacted. The benchmark script provides the configured key through a temporary targets file. The last rate with all HTTP 200 responses was 700 requests/second (2,100 requests, p95 48.287 ms). The first failing rate was 1,000 requests/second (3,000 requests; 2,876 HTTP 200 and 124 HTTP 429; p95 320.215 ms). Report the observed knee as **700–1,000 requests/second** on this setup. At 1,500 requests/second, 5.2% succeeded; at 2,000 requests/second, all requests received 429 responses.
 
 This short sweep identifies a range under the configured tenant policy and local host limits. It does not establish sustained production capacity. Each rate's raw report is retained as raw/clean-rate-*.json and .bin.
 

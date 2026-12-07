@@ -30,7 +30,7 @@ Create the namespace, deploy the router, then apply the service. The operator mu
 kubectl create namespace m7 --dry-run=client -o yaml | kubectl apply -f -
 helm upgrade --install llm-d-router \
   oci://ghcr.io/llm-d/charts/llm-d-router-standalone \
-  --version 1.1.0 -n m7 -f deploy/m7/router-values.yaml
+  --version v1.1.0 -n m7 -f deploy/m7/router-values.yaml
 kubectl apply -f config/samples/inferenceservice_priority.yaml
 kubectl apply -f deploy/m7/experiment-objectives.yaml
 kubectl -n m7 wait --for=condition=Available deployment/demo-fake --timeout=180s

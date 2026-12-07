@@ -27,7 +27,7 @@ ENVTEST_ASSETS   = KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VER
 .DEFAULT_GOAL := help
 .PHONY: help deps build test test-unit test-run cover vet fmt fmt-check lint check generate manifests verify-generated sync-chart-crds chart-lint m3-e2e m4-e2e \
 	run-fake image cluster load-image deploy smoke undeploy install-crds uninstall-crds run-operator \
-	operator-image operator-deploy operator-undeploy e2e measure-ready m7-priority m7-fairness \
+	operator-image operator-deploy operator-undeploy e2e measure-ready m7-priority m7-fairness m8-suite m8-collect m8-rollout-experiment \
 	preloader-image preloader-load test-cache e2e-m2 measure-cache clean
 
 help: ## Show this help
@@ -189,3 +189,18 @@ clean: ## Delete the kind cluster and local build output
 .PHONY: run-gateway
 run-gateway:
 	go run ./cmd/gateway -config config/gateway.json
+
+M8_RUN_DIR ?=
+
+m8-suite: ## Run the M8 closed/open-loop streaming benchmark suite
+	bash ./hack/m8-suite.sh
+
+m8-collect: ## Capture and archive M8 benchmark evidence
+	bash ./hack/m8-collect.sh "$(M8_RUN_DIR)"
+
+m8-rollout-experiment: ## Measure inference success and failures during a Deployment rollout
+	bash ./hack/m8-rollout-experiment.sh
+
+.PHONY: m8-rollout-kind
+m8-rollout-kind: ## Verify the Go gateway rollout harness without a GPU or AWS
+	bash ./hack/e2e-m8-gateway-rollout.sh

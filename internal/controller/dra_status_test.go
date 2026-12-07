@@ -58,6 +58,20 @@ func TestAllocatedDevicesReportsSchedulerAssignment(t *testing.T) {
 	if device.PodName != pod.Name || device.ClaimName != claimName || device.Driver != "gpu.example.com" || device.Pool != "worker-a" || device.Device != "gpu-0" || device.Node != "worker-a" {
 		t.Fatalf("unexpected allocated device status: %#v", device)
 	}
+
+	shared := pod.DeepCopy()
+	shared.Name = "shared-claim-pod"
+	shared.Status.ResourceClaimStatuses = nil
+	shared.Spec.ResourceClaims = []corev1.PodResourceClaim{{Name: "accelerator", ResourceClaimName: &claimName}}
+	got, err = reconciler.allocatedDevices(context.Background(), []corev1.Pod{*shared})
+	if err != nil || len(got) != 1 || got[0].PodName != shared.Name || got[0].ClaimName != claimName || got[0].Device != device.Device {
+		t.Fatalf("expected directly referenced shared device, got %v and error %v", got, err)
+	}
+	shared.Spec.NodeName = ""
+	got, err = reconciler.allocatedDevices(context.Background(), []corev1.Pod{*shared})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("unscheduled pod should not inherit another pod's shared result, got %v and error %v", got, err)
+	}
 }
 
 func TestUnmatchedDRADeviceSurfacesSchedulerReason(t *testing.T) {

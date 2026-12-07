@@ -7,11 +7,13 @@ import (
 	"strings"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"llm-platform/api/v1alpha1"
@@ -45,28 +47,13 @@ func autoscalerForBackend(backend v1alpha1.Backend) bool {
 	return err == nil && profile.metrics
 }
 
-func (r *InferenceServiceReconciler) reconcileAutoscaler(ctx context.Context, isvc *v1alpha1.InferenceService) autoscalingResult {
+func (r *InferenceServiceReconciler) reconcileAutoscaler(ctx context.Context, isvc *v1alpha1.InferenceService, dep *appsv1.Deployment) autoscalingResult {
 	if !autoscalerForBackend(isvc.Spec.Backend) {
-		err := r.deleteScaledObject(ctx, isvc)
-		if isKEDAMissing(err) {
-			err = nil // No scaler can exist when the KEDA API is absent.
-		}
-		if err != nil {
-			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "KEDACleanupFailed", err.Error()), requeue: 15 * time.Second, err: err}
-		}
-		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "MetricsUnavailable", "backend does not expose the vLLM autoscaling metrics; no ScaledObject is created and replicas remain at minReplicas")}
+		return r.reconcileFixedReplicas(ctx, isvc, dep, "MetricsUnavailable", "backend does not expose the vLLM autoscaling metrics; replicas are set to minReplicas")
 	}
-
 	spec := autoscalingSpec(isvc)
 	if spec.MaxReplicas <= spec.MinReplicas {
-		err := r.deleteScaledObject(ctx, isvc)
-		if isKEDAMissing(err) {
-			err = nil
-		}
-		if err != nil {
-			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "KEDACleanupFailed", err.Error()), requeue: 15 * time.Second, err: err}
-		}
-		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "FixedReplicaCount", "minReplicas equals maxReplicas; the service is fixed at that replica count")}
+		return r.reconcileFixedReplicas(ctx, isvc, dep, "FixedReplicaCount", "minReplicas equals maxReplicas; the service is fixed at that replica count")
 	}
 	if err := r.scaledObjectMappingError(); err != nil {
 		if isKEDAMissing(err) {
@@ -77,18 +64,14 @@ func (r *InferenceServiceReconciler) reconcileAutoscaler(ctx context.Context, is
 	}
 
 	obj := buildScaledObject(isvc)
-	patch, err := serverSideApplyPatch(obj)
-	if err != nil {
-		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "KEDAApplyFailed", err.Error()), requeue: 15 * time.Second, err: err}
-	}
-	if err = r.Patch(ctx, obj, patch, client.FieldOwner("llm-platform-operator"), client.ForceOwnership); err != nil {
+	if err := r.applyOwnedChild(ctx, isvc, obj); err != nil {
 		if isKEDAMissing(err) {
 			r.resetRESTMapper()
 			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", kedaNotInstalledMessage), requeue: 30 * time.Second}
 		}
 		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "KEDAApplyFailed", err.Error()), requeue: 15 * time.Second, err: err}
 	}
-	if err = r.Get(ctx, client.ObjectKey{Namespace: isvc.Namespace, Name: isvc.Name}, obj); err != nil {
+	if err := r.liveReader().Get(ctx, client.ObjectKey{Namespace: isvc.Namespace, Name: isvc.Name}, obj); err != nil {
 		if isKEDAMissing(err) {
 			r.resetRESTMapper()
 			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "KEDANotInstalled", kedaNotInstalledMessage), requeue: 30 * time.Second}
@@ -99,6 +82,54 @@ func (r *InferenceServiceReconciler) reconcileAutoscaler(ctx context.Context, is
 	condition := scaledObjectReadyCondition(obj)
 	condition.ObservedGeneration = isvc.Generation
 	return autoscalingResult{condition: condition, requeue: 15 * time.Second}
+}
+
+func (r *InferenceServiceReconciler) reconcileFixedReplicas(ctx context.Context, isvc *v1alpha1.InferenceService, dep *appsv1.Deployment, reason, message string) autoscalingResult {
+	scaler, err := r.deleteScaledObject(ctx, isvc)
+	if err != nil {
+		return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "KEDACleanupFailed", err.Error()), err: err}
+	}
+	if scaler {
+		return waitingForReplicaOwnership(isvc, "waiting for the owned KEDA ScaledObject to be removed")
+	}
+	if dep != nil {
+		hpa, err := r.hasTargetingHPA(ctx, dep)
+		if err != nil {
+			return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionUnknown, "HPADiscoveryFailed", err.Error()), err: err}
+		}
+		if hpa {
+			return waitingForReplicaOwnership(isvc, "an HPA still targets the Deployment")
+		}
+		want := initialReplicas(isvc)
+		if ptr.Deref(dep.Spec.Replicas, 1) != want {
+			if err := r.bootstrapReplicas(ctx, dep, want); err != nil {
+				return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, "FixedReplicasApplyFailed", err.Error()), err: err}
+			}
+			dep.Spec.Replicas = &want
+		}
+	}
+	return autoscalingResult{condition: autoCondition(isvc, metav1.ConditionFalse, reason, message)}
+}
+
+func (r *InferenceServiceReconciler) hasTargetingHPA(ctx context.Context, dep *appsv1.Deployment) (bool, error) {
+	var list autoscalingv2.HorizontalPodAutoscalerList
+	if err := r.liveReader().List(ctx, &list, client.InNamespace(dep.Namespace)); err != nil {
+		return false, fmt.Errorf("list HorizontalPodAutoscalers: %w", err)
+	}
+	for _, hpa := range list.Items {
+		ref := hpa.Spec.ScaleTargetRef
+		if ref.Kind == "Deployment" && ref.Name == dep.Name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func waitingForReplicaOwnership(isvc *v1alpha1.InferenceService, message string) autoscalingResult {
+	return autoscalingResult{
+		condition: autoCondition(isvc, metav1.ConditionUnknown, "WaitingForReplicaOwnership", message),
+		requeue:   5 * time.Second,
+	}
 }
 
 func (r *InferenceServiceReconciler) scaledObjectMappingError() error {
@@ -155,7 +186,9 @@ func buildScaledObject(isvc *v1alpha1.InferenceService) *unstructured.Unstructur
 	selector := fmt.Sprintf("namespace=%q,llm_platform_io_inference_service=%q", isvc.Namespace, isvc.Name)
 	queueQuery := fmt.Sprintf(`sum(vllm:num_requests_waiting{%s})`, selector)
 	kvQuery := fmt.Sprintf(`max(vllm:kv_cache_usage_perc{%s})`, selector)
-	ttftQuery := fmt.Sprintf(`histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{%s}[2m]))) or vector(0)`, selector)
+	// An idle histogram exists but its quantile is NaN. Suppress it before
+	// the zero fallback so the TTFT trigger does not prevent idle scale-down.
+	ttftQuery := fmt.Sprintf(`(histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{%[1]s}[2m]))) and sum(rate(vllm:time_to_first_token_seconds_bucket{%[1]s,le="+Inf"}[2m])) > 0) or vector(0)`, selector)
 
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": kedaAPIVersion,
@@ -235,27 +268,25 @@ func prometheusTrigger(address, authenticationName, query, threshold, metricType
 	return trigger
 }
 
-func (r *InferenceServiceReconciler) deleteScaledObject(ctx context.Context, isvc *v1alpha1.InferenceService) error {
-	// The KEDA API is optional. Without a mapper we cannot establish that the
-	// resource exists, so avoid sending a delete request on every reconcile.
+func (r *InferenceServiceReconciler) deleteScaledObject(ctx context.Context, isvc *v1alpha1.InferenceService) (bool, error) {
 	if r.RESTMapper == nil {
-		return nil
+		return false, nil
 	}
 	if err := r.scaledObjectMappingError(); err != nil {
 		if isKEDAMissing(err) {
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(schema.GroupVersionKind{Group: kedaGroup, Version: "v1alpha1", Kind: kedaKind})
 	obj.SetName(isvc.Name)
 	obj.SetNamespace(isvc.Namespace)
-	err := r.Delete(ctx, obj)
-	if apierrors.IsNotFound(err) || isKEDAMissing(err) {
-		return nil
+	pending, err := r.deleteOwnedChild(ctx, isvc, obj)
+	if isKEDAMissing(err) {
+		return false, nil
 	}
-	return err
+	return pending, err
 }
 
 func isKEDAMissing(err error) bool {

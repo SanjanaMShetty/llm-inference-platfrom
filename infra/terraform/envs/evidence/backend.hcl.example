@@ -1,0 +1,5 @@
+# Copy to backend.hcl (ignored by Git), then set the globally unique bucket name
+# created by infra/scripts/bootstrap-state.sh and the same AWS region.
+bucket  = "replace-with-your-unique-state-bucket"
+region  = "us-east-1"
+encrypt = true

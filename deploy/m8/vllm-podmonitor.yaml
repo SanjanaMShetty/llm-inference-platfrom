@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: demo-vllm
+  namespace: m8
+  labels:
+    release: kube-prometheus-stack
+spec:
+  namespaceSelector:
+    matchNames:
+      - m8
+  selector:
+    matchLabels:
+      llm-platform.io/inference-service: demo-vllm
+  podTargetLabels:
+    - llm-platform.io/inference-service
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s

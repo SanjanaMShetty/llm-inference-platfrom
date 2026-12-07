@@ -140,11 +140,7 @@ func (r *InferenceServiceReconciler) applyPriorityObject(ctx context.Context, is
 	if err := controllerutil.SetControllerReference(isvc, object, r.Scheme); err != nil {
 		return fmt.Errorf("set owner on %s: %w", object.GetKind(), err)
 	}
-	patch, err := serverSideApplyPatch(object)
-	if err != nil {
-		return fmt.Errorf("marshal %s apply patch: %w", object.GetKind(), err)
-	}
-	if err := r.Patch(ctx, object, patch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+	if err := r.applyOwnedChild(ctx, isvc, object); err != nil {
 		return fmt.Errorf("apply %s: %w", object.GetKind(), err)
 	}
 	return nil
@@ -155,7 +151,7 @@ func (r *InferenceServiceReconciler) deletePriorityObject(ctx context.Context, i
 	object.SetGroupVersionKind(gvk)
 	object.SetName(isvc.Name)
 	object.SetNamespace(isvc.Namespace)
-	if err := r.Delete(ctx, object); client.IgnoreNotFound(err) != nil {
+	if _, err := r.deleteOwnedChild(ctx, isvc, object); err != nil && !apiMeta.IsNoMatchError(err) {
 		return fmt.Errorf("delete obsolete %s: %w", gvk.Kind, err)
 	}
 	return nil

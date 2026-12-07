@@ -1,6 +1,7 @@
 package modelcache
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,8 +21,8 @@ import (
 // are written to unique temporary files, verified, and renamed into place, so even
 // two holders (possible after a stale-lock takeover race) cannot corrupt the cache.
 //
-// It is a file created with O_EXCL, which is atomic on local file systems and on
-// NFSv3 and later. A holder refreshes the file's content every StaleAfter/4.
+// The lock is published by linking a complete file into place. A holder
+// refreshes its contents every StaleAfter/4.
 // Waiters never compare timestamps (clocks differ between nodes): they remember
 // what they last saw and their own local time, and call the lock stale when the
 // content has not changed for StaleAfter.
@@ -77,11 +79,14 @@ func Acquire(ctx context.Context, path string, o LockOptions, abort func() bool)
 	o = o.withDefaults()
 	token := newToken()
 
-	var lastSeen lockFile
+	var lastSeen []byte
 	var seenAt time.Time
 	haveSeen := false
 
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		created, err := tryCreateLock(path, lockFile{Token: token, Owner: o.Owner})
 		if err != nil {
 			return nil, err
@@ -96,21 +101,22 @@ func Acquire(ctx context.Context, path string, o LockOptions, abort func() bool)
 			return nil, ErrAborted
 		}
 
-		cur, err := readLock(path)
+		cur, err := os.ReadFile(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			continue // released between our attempt and our read: try again now
+			continue // replay creation when a holder releases between our link and read
 		case err != nil:
-			// Unreadable or half-written: treat as unknown and keep waiting.
-		default:
-			if !haveSeen || cur != lastSeen {
-				lastSeen, seenAt, haveSeen = cur, time.Now(), true
-			} else if time.Since(seenAt) >= o.StaleAfter {
-				if takeover(path, cur) == nil {
-					haveSeen = false
-					continue
-				}
+			return nil, fmt.Errorf("read cache lock: %w", err)
+		case !haveSeen || !bytes.Equal(cur, lastSeen):
+			lastSeen, seenAt, haveSeen = cur, time.Now(), true
+		case time.Since(seenAt) >= o.StaleAfter:
+			// A crashed older preloader can leave an empty or partial lock.
+			// Judge its raw contents by the same stale window as a valid lock.
+			if err := takeover(path, cur); err != nil {
+				return nil, fmt.Errorf("recover stale cache lock: %w", err)
 			}
+			haveSeen = false
+			continue
 		}
 
 		if err := sleepCtx(ctx, o.PollInterval); err != nil {
@@ -120,20 +126,31 @@ func Acquire(ctx context.Context, path string, o LockOptions, abort func() bool)
 }
 
 func tryCreateLock(path string, lf lockFile) (bool, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if _, err := os.Lstat(path); err == nil {
+		return false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("check cache lock: %w", err)
+	}
+
+	// Publishing with Link fails if another contender won. The well-known
+	// path never points to a file that has yet to be written.
+	f, err := os.CreateTemp(filepath.Dir(path), ".cache-lock-*")
 	if err != nil {
+		return false, fmt.Errorf("create cache lock candidate: %w", err)
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	data, _ := json.Marshal(lf)
+	_, writeErr := f.Write(data)
+	syncErr := f.Sync()
+	closeErr := f.Close()
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+		return false, fmt.Errorf("write cache lock candidate: %w", err)
+	}
+	if err := os.Link(f.Name(), path); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return false, nil
 		}
-		return false, fmt.Errorf("create lock: %w", err)
-	}
-	data, _ := json.Marshal(lf)
-	_, werr := f.Write(data)
-	serr := f.Sync()
-	cerr := f.Close()
-	if err := errors.Join(werr, serr, cerr); err != nil {
-		_ = os.Remove(path)
-		return false, fmt.Errorf("write lock: %w", err)
+		return false, fmt.Errorf("publish cache lock: %w", err)
 	}
 	return true, nil
 }
@@ -153,10 +170,16 @@ func readLock(path string) (lockFile, error) {
 	return lf, nil
 }
 
-// takeover removes a stale lock by renaming it away, which only one contender can
-// win. A losing contender sees ENOENT and simply retries.
-func takeover(path string, cur lockFile) error {
-	dst := path + ".stale." + cur.Token
+// Recheck the observed contents so a refreshed or replaced lock is left alone.
+func takeover(path string, observed []byte) error {
+	current, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !bytes.Equal(current, observed) {
+		return err
+	}
+	dst := path + ".stale." + newToken()
 	if err := os.Rename(path, dst); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil

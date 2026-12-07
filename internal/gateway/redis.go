@@ -6,8 +6,9 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
-	"github.com/redis/go-redis/v9"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 type redisStore struct{ client *redis.Client }
@@ -20,50 +21,121 @@ func newRedis(c Config) *redisStore {
 	return &redisStore{redis.NewClient(o)}
 }
 
+// The active sorted set is the lease clock for both concurrency and held
+// tokens. Keep per-request expiry even while new calls refresh the key TTLs.
 var reserveScript = redis.NewScript(`
-local now=tonumber(ARGV[2]);local req=ARGV[1]
-redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now);redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',now-60000)
-if redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[5]) then return -2 end
-if redis.call('ZCARD',KEYS[2])>=tonumber(ARGV[4]) then return -1 end
-local used=tonumber(redis.call('GET',KEYS[4]) or '0');local reserved=0
-for _,v in ipairs(redis.call('HVALS',KEYS[3])) do reserved=reserved+tonumber(v) end
-if used+reserved+tonumber(ARGV[6])>tonumber(ARGV[7]) then return -3 end
-redis.call('ZADD',KEYS[1],ARGV[3],req);redis.call('ZADD',KEYS[2],now,req);redis.call('HSET',KEYS[3],req,ARGV[6])
-redis.call('PEXPIRE',KEYS[1],ARGV[8]);redis.call('PEXPIRE',KEYS[2],120000);redis.call('PEXPIRE',KEYS[3],ARGV[8]);return redis.call('ZCARD',KEYS[1])`)
-var finishScript = redis.NewScript(`redis.call('ZREM',KEYS[1],ARGV[1]);redis.call('HDEL',KEYS[2],ARGV[1]);if tonumber(ARGV[2])>0 then redis.call('INCRBY',KEYS[3],ARGV[2]);redis.call('EXPIRE',KEYS[3],ARGV[3]) end;return 1`)
+local id, now, expires, hour = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), ARGV[4]
+local maxRate, maxConcurrent = tonumber(ARGV[5]), tonumber(ARGV[6])
+local outputTokens, quota = tonumber(ARGV[7]), tonumber(ARGV[8])
+local activeKey, rateKey, heldKey, hoursKey, usageKey = unpack(KEYS)
+
+redis.call('ZREMRANGEBYSCORE', activeKey, '-inf', now)
+redis.call('ZREMRANGEBYSCORE', rateKey, '-inf', now - 60000)
+local reserved = 0
+local held = redis.call('HGETALL', heldKey)
+for i = 1, #held, 2 do
+    local request = held[i]
+    if not redis.call('ZSCORE', activeKey, request) then
+        redis.call('HDEL', heldKey, request)
+        redis.call('HDEL', hoursKey, request)
+    else
+        local admissionHour = redis.call('HGET', hoursKey, request)
+        if not admissionHour or admissionHour == hour then
+            reserved = reserved + tonumber(held[i + 1])
+        end
+    end
+end
+
+local active = redis.call('ZCARD', activeKey)
+if redis.call('ZSCORE', activeKey, id) then return active end
+if active >= maxConcurrent then return -2 end
+if redis.call('ZCARD', rateKey) >= maxRate then return -1 end
+local used = tonumber(redis.call('GET', usageKey) or '0')
+if used + reserved + outputTokens > quota then return -3 end
+redis.call('ZADD', activeKey, expires, id)
+redis.call('ZADD', rateKey, now, id)
+redis.call('HSET', heldKey, id, ARGV[7])
+redis.call('HSET', hoursKey, id, hour)
+local latest = redis.call('ZRANGE', activeKey, -1, -1, 'WITHSCORES')
+local ttl = tonumber(latest[2]) - now
+redis.call('PEXPIRE', activeKey, ttl)
+redis.call('PEXPIRE', heldKey, ttl)
+redis.call('PEXPIRE', hoursKey, ttl)
+redis.call('PEXPIRE', rateKey, 120000)
+return active + 1
+`)
+
+var finishScript = redis.NewScript(`
+local id, tokens, now = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3])
+local activeKey, heldKey, hoursKey, usageKey = unpack(KEYS)
+local expires = tonumber(redis.call('ZSCORE', activeKey, id) or '0')
+if tokens > 0 and expires > now and redis.call('HEXISTS', heldKey, id) == 1 then
+    redis.call('INCRBY', usageKey, ARGV[2])
+    redis.call('EXPIRE', usageKey, 7200)
+end
+redis.call('ZREM', activeKey, id)
+redis.call('HDEL', heldKey, id)
+redis.call('HDEL', hoursKey, id)
+return 1
+`)
 
 type reservation struct {
-	id, tenant string
-	active     int
+	id, tenant, hour string
+	active           int
 }
 
 func (r *redisStore) reserve(ctx context.Context, tenant string, p TenantPolicy, maxTokens int64, ttl time.Duration) (reservation, int, error) {
+	return r.reserveAt(ctx, tenant, p, maxTokens, ttl, time.Now())
+}
+
+func (r *redisStore) reserveAt(ctx context.Context, tenant string, p TenantPolicy, maxTokens int64, ttl time.Duration, now time.Time) (reservation, int, error) {
 	b := make([]byte, 16)
-	if _, e := rand.Read(b); e != nil {
-		return reservation{}, 0, e
+	if _, err := rand.Read(b); err != nil {
+		return reservation{}, 0, err
 	}
-	id := hex.EncodeToString(b)
+	res := reservation{
+		id:     hex.EncodeToString(b),
+		tenant: tenant,
+		hour:   now.UTC().Format("2006010215"),
+	}
 	t := tenantKey(tenant)
-	now := time.Now()
-	hour := now.UTC().Format("2006010215")
-	keys := []string{"admit:active:" + t, "admit:rate:" + t, "admit:reserved:" + t, "usage:tokens:" + t + ":" + hour}
-	result, e := reserveScript.Run(ctx, r.client, keys, id, now.UnixMilli(), now.Add(ttl).UnixMilli(), p.RequestsPerMinute, p.MaxConcurrent, maxTokens, p.TokenQuotaPerHour, ttl.Milliseconds()).Int()
-	if e != nil {
-		return reservation{}, 0, e
+	keys := []string{
+		"admit:active:" + t,
+		"admit:rate:" + t,
+		"admit:reserved:" + t,
+		"admit:reserved-hours:" + t,
+		res.outputUsageKey(t),
+	}
+	result, err := reserveScript.Run(ctx, r.client, keys, res.id, now.UnixMilli(), now.Add(ttl).UnixMilli(),
+		res.hour, p.RequestsPerMinute, p.MaxConcurrent, maxTokens, p.TokenQuotaPerHour).Int()
+	if err != nil {
+		return reservation{}, 0, err
 	}
 	if result < 0 {
 		return reservation{}, result, nil
 	}
-	return reservation{id, tenant, result}, 0, nil
+	res.active = result
+	return res, 0, nil
 }
-func (r *redisStore) finish(ctx context.Context, res reservation, tokens int64) error {
+
+func (res reservation) outputUsageKey(tenantHash string) string {
+	return "usage:output-tokens:" + tenantHash + ":" + res.hour
+}
+
+func (r *redisStore) finish(ctx context.Context, res reservation, outputTokens int64) error {
 	if res.id == "" {
 		return nil
 	}
 	t := tenantKey(res.tenant)
-	hour := time.Now().UTC().Format("2006010215")
-	return finishScript.Run(ctx, r.client, []string{"admit:active:" + t, "admit:reserved:" + t, "usage:tokens:" + t + ":" + hour}, res.id, tokens, 7200).Err()
+	keys := []string{
+		"admit:active:" + t,
+		"admit:reserved:" + t,
+		"admit:reserved-hours:" + t,
+		res.outputUsageKey(t),
+	}
+	return finishScript.Run(ctx, r.client, keys, res.id, outputTokens, time.Now().UnixMilli()).Err()
 }
+
 func (r *redisStore) cached(ctx context.Context, key string) ([]byte, error) {
 	v, e := r.client.Get(ctx, key).Bytes()
 	if errors.Is(e, redis.Nil) {

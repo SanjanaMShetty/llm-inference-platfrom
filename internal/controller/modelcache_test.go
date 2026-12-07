@@ -303,6 +303,9 @@ func TestVLLMReadsThePreloadedDirectoryOffline(t *testing.T) {
 	if c.Args[0] != "/models/facebook--opt-125m" {
 		t.Errorf("vLLM args[0] = %q, want the preloaded directory", c.Args[0])
 	}
+	if len(c.Args) < 7 || c.Args[5] != "--served-model-name" || c.Args[6] != "facebook/opt-125m" {
+		t.Errorf("preloaded vLLM must keep its public model ID, got %v", c.Args)
+	}
 	if len(c.Env) != 1 || c.Env[0].Name != "HF_HUB_OFFLINE" || c.Env[0].Value != "1" {
 		t.Errorf("env = %+v, want HF_HUB_OFFLINE=1", c.Env)
 	}

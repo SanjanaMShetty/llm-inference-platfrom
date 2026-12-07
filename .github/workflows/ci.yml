@@ -61,6 +61,7 @@ jobs:
       - run: docker build -t fakebackend:ci .
       - run: docker build -f Dockerfile.operator -t llm-platform-operator:ci .
       - run: docker build -f Dockerfile.preloader -t llm-platform-preloader:ci .
+      - run: docker build -f Dockerfile.gateway -t llm-platform-gateway:ci .
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: fakebackend:ci
@@ -76,6 +77,12 @@ jobs:
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: llm-platform-preloader:ci
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: llm-platform-gateway:ci
           format: table
           exit-code: '1'
           severity: CRITICAL,HIGH
@@ -136,9 +143,9 @@ jobs:
         with:
           tflint_version: v0.64.0
       - run: terraform -chdir=infra/terraform fmt -check -recursive
-      - run: terraform -chdir=infra/terraform init -backend=false
-      - run: terraform -chdir=infra/terraform validate
-      - run: tflint --chdir=infra/terraform
+      - run: terraform -chdir=infra/terraform/envs/evidence init -backend=false -lockfile=readonly
+      - run: terraform -chdir=infra/terraform/envs/evidence validate
+      - run: tflint --config="$(pwd)/infra/terraform/.tflint.hcl" --chdir=infra/terraform/envs/evidence
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config

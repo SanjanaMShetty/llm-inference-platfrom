@@ -71,7 +71,8 @@ func buildDeployment(isvc *v1alpha1.InferenceService) (*appsv1.Deployment, error
 // buildOptions carry operator-level settings that are not part of the spec.
 type buildOptions struct {
 	// preloaderImage is the image of the model-cache init container.
-	preloaderImage string
+	preloaderImage    string
+	claimTemplateName string
 }
 
 func (o buildOptions) preloader() string {
@@ -141,9 +142,19 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 		if accelerator.SharedClaimName != "" {
 			claim.ResourceClaimName = ptr.To(accelerator.SharedClaimName)
 		} else {
-			claim.ResourceClaimTemplateName = ptr.To(isvc.Name)
+			name := opts.claimTemplateName
+			if name == "" {
+				name = versionedClaimTemplateName(isvc)
+			}
+			claim.ResourceClaimTemplateName = ptr.To(name)
 		}
 		podSpec.ResourceClaims = []corev1.PodResourceClaim{claim}
+		podSpec.Tolerations = append(podSpec.Tolerations, corev1.Toleration{
+			Key:      "nvidia.com/gpu",
+			Operator: corev1.TolerationOpEqual,
+			Value:    "true",
+			Effect:   corev1.TaintEffectNoSchedule,
+		})
 		container.Resources.Claims = []corev1.ResourceClaim{{Name: "accelerator"}}
 	}
 	var progressDeadline *int32
@@ -229,10 +240,10 @@ func buildResourceClaimTemplate(isvc *v1alpha1.InferenceService) (*resourcev1.Re
 	}
 	return &resourcev1.ResourceClaimTemplate{
 		TypeMeta:   metav1.TypeMeta{APIVersion: resourcev1.SchemeGroupVersion.String(), Kind: "ResourceClaimTemplate"},
-		ObjectMeta: metav1.ObjectMeta{Name: isvc.Name, Namespace: isvc.Namespace, Labels: objectLabels(isvc)},
+		ObjectMeta: metav1.ObjectMeta{Name: versionedClaimTemplateName(isvc), Namespace: isvc.Namespace, Labels: objectLabels(isvc)},
 		Spec: resourcev1.ResourceClaimTemplateSpec{Spec: resourcev1.ResourceClaimSpec{Devices: resourcev1.DeviceClaim{Requests: []resourcev1.DeviceRequest{{
 			Name:    "accelerator",
-			Exactly: &resourcev1.ExactDeviceRequest{DeviceClassName: accelerator.DeviceClassName, Count: 1, Selectors: selectors},
+			Exactly: &resourcev1.ExactDeviceRequest{DeviceClassName: accelerator.DeviceClassName, AllocationMode: resourcev1.DeviceAllocationModeExactCount, Count: 1, Selectors: selectors},
 		}}}}},
 	}, nil
 }

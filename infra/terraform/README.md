@@ -1,5 +1,5 @@
-# Terraform checks (M3)
+# Terraform infrastructure
 
-This directory is a provider-free validation scaffold. Cloud network, cluster, and GPU node-pool resources are introduced in M8, after the target cloud, budget, and teardown evidence are defined.
+M8 provisions one small AWS EKS GPU evidence environment. The reusable network, cluster, and gpu-nodepool modules are under modules/; the composed environment is envs/evidence/. Terraform ends at a healthy cluster and GPU node. KEDA, Prometheus, Inference Extension, llm-d, the platform chart, and the NVIDIA device plugin/DRA driver are installed afterward.
 
-CI checks formatting, syntax, lint, and configuration security here. Pull-request plan comments and provider-backed planning are enabled with the M8 remote state and cloud identity. This scaffold never runs apply and needs no credentials.
+The AWS backend uses S3 versioning and native S3 lock files. Bootstrap instructions, required configuration, IAM boundaries, plan/review/apply sequence, cost warnings, and teardown steps are in envs/evidence/README.md and docs/M8.md. CI validates and scans the configuration; it never applies resources. A separate manual plan workflow is configured only after repository environment variables and AWS OIDC role trust are set.

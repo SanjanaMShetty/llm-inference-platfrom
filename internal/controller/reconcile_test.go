@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -459,8 +460,8 @@ func TestSteadyStateMakesNoEffectiveWrites(t *testing.T) {
 	if d.creates != 0 || d.updates != 0 || d.deletes != 0 || d.statusWrites != 0 {
 		t.Errorf("steady state wrote: %+v, want no creates, updates, deletes or status writes", d)
 	}
-	if d.patches != 3*rounds {
-		t.Errorf("apply patches = %d over %d reconciles, want %d (one each for the InferencePool, Deployment, and Service)", d.patches, rounds, 3*rounds)
+	if d.patches != 2*rounds {
+		t.Errorf("apply patches = %d over %d reconciles, want %d (one each for the Deployment and Service; envtest does not install the InferencePool CRD)", d.patches, rounds, 2*rounds)
 	}
 	t.Logf("steady state, per reconcile: %d server-side apply requests (no-ops: resourceVersion unchanged), %d status writes, %d creates/updates/deletes",
 		d.patches/rounds, d.statusWrites/rounds, d.creates+d.updates+d.deletes)
@@ -554,5 +555,79 @@ func TestApplyFailureIsReportedAndThenHeals(t *testing.T) {
 	}
 	if got.Status.Phase != v1alpha1.PhaseLoading {
 		t.Errorf("phase = %s after recovery, want Loading", got.Status.Phase)
+	}
+}
+
+func TestReconcileDoesNotAdoptForeignService(t *testing.T) {
+	requireEnvtest(t)
+	ns := newNamespace(t)
+	key := keyOf(ns, "foreign-service")
+	unrelated := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
+		Spec: corev1.ServiceSpec{
+			Selector: map[string]string{"app": "unrelated"},
+			Ports:    []corev1.ServicePort{{Port: 8089}},
+		},
+	}
+	if err := k8sClient.Create(bg(), unrelated); err != nil {
+		t.Fatal(err)
+	}
+	createISVC(t, ns, key.Name, nil)
+	reconciler := newReconciler(k8sClient)
+	if _, err := reconciler.Reconcile(bg(), reconcileRequest(key)); err == nil || !strings.Contains(err.Error(), "not owned") {
+		t.Fatalf("reconcile = %v, want an ownership conflict", err)
+	}
+	got := getService(t, key)
+	if got.UID != unrelated.UID || len(got.OwnerReferences) != 0 ||
+		got.Spec.Selector["app"] != "unrelated" || got.Spec.Ports[0].Port != 8089 {
+		t.Fatalf("operator changed the unrelated Service: %+v", got)
+	}
+}
+
+func TestFixedReplicasWaitForHPAThenMatchSpec(t *testing.T) {
+	requireEnvtest(t)
+	ns := newNamespace(t)
+	key := keyOf(ns, "fixed-replicas")
+	createISVC(t, ns, key.Name, func(i *v1alpha1.InferenceService) {
+		i.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{MinReplicas: 2, MaxReplicas: 2}
+	})
+	reconciler := newReconciler(k8sClient)
+	reconcileOnce(t, reconciler, key)
+
+	hpa := &autoscalingv2.HorizontalPodAutoscaler{
+		ObjectMeta: metav1.ObjectMeta{Name: "scale-writer", Namespace: ns},
+		Spec: autoscalingv2.HorizontalPodAutoscalerSpec{
+			ScaleTargetRef: autoscalingv2.CrossVersionObjectReference{APIVersion: "apps/v1", Kind: "Deployment", Name: key.Name},
+			MaxReplicas:    8,
+		},
+	}
+	if err := k8sClient.Create(bg(), hpa); err != nil {
+		t.Fatal(err)
+	}
+	dep := getDeployment(t, key)
+	if err := k8sClient.Patch(bg(), dep, client.RawPatch(types.MergePatchType, []byte(`{"spec":{"replicas":5}}`)), client.FieldOwner("kube-controller-manager")); err != nil {
+		t.Fatal(err)
+	}
+
+	updateISVC(t, key, func(i *v1alpha1.InferenceService) {
+		i.Spec.Autoscaling = &v1alpha1.AutoscalingSpec{MinReplicas: 3, MaxReplicas: 3}
+	})
+	reconcileOnce(t, reconciler, key)
+	if got := *getDeployment(t, key).Spec.Replicas; got != 5 {
+		t.Fatalf("replicas while HPA exists = %d, want 5", got)
+	}
+	if condition := meta.FindStatusCondition(getISVC(t, key).Status.Conditions, v1alpha1.ConditionAutoscaling); condition == nil || condition.Reason != "WaitingForReplicaOwnership" {
+		t.Fatalf("autoscaling condition = %+v, want WaitingForReplicaOwnership", condition)
+	}
+
+	if err := k8sClient.Delete(bg(), hpa); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, reconciler, key)
+	if got := *getDeployment(t, key).Spec.Replicas; got != 3 {
+		t.Fatalf("replicas after HPA is gone = %d, want 3", got)
+	}
+	if condition := meta.FindStatusCondition(getISVC(t, key).Status.Conditions, v1alpha1.ConditionAutoscaling); condition == nil || condition.Reason != "FixedReplicaCount" {
+		t.Fatalf("autoscaling condition = %+v, want FixedReplicaCount", condition)
 	}
 }

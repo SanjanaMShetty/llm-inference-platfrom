@@ -12,7 +12,7 @@ if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
   created=1
 fi
 cleanup() {
-  helm uninstall "$RELEASE" --namespace "$NAMESPACE" >/dev/null 2>&1 || true
+  helm --kube-context "$CTX" uninstall "$RELEASE" --namespace "$NAMESPACE" >/dev/null 2>&1 || true
   "${K[@]}" delete -f config/samples/inferenceservice_fake.yaml --ignore-not-found >/dev/null 2>&1 || true
   if [ "$created" = 1 ]; then kind delete cluster --name "$CLUSTER_NAME" >/dev/null; fi
 }
@@ -22,7 +22,7 @@ docker build -t fakebackend:dev .
 docker build -f Dockerfile.operator -t llm-platform-operator:dev .
 docker build -f Dockerfile.preloader -t llm-platform-preloader:dev .
 kind load docker-image fakebackend:dev llm-platform-operator:dev llm-platform-preloader:dev --name "$CLUSTER_NAME"
-helm upgrade --install "$RELEASE" charts/llm-inference-platform \
+helm --kube-context "$CTX" upgrade --install "$RELEASE" charts/llm-inference-platform \
   --namespace "$NAMESPACE" --create-namespace --wait --timeout 180s
 "${K[@]}" apply -f config/samples/inferenceservice_fake.yaml
 "${K[@]}" wait --for=condition=Ready inferenceservice/demo-fake --namespace default --timeout=180s
@@ -38,7 +38,7 @@ grep '^llm_platform_inferenceservice_phase{' /tmp/llm-platform-metrics.txt | gre
 kill "$port_forward_pid" >/dev/null 2>&1 || true
 trap cleanup EXIT
 "${K[@]}" delete -f config/samples/inferenceservice_fake.yaml --wait=true
-helm uninstall "$RELEASE" --namespace "$NAMESPACE" --wait
+helm --kube-context "$CTX" uninstall "$RELEASE" --namespace "$NAMESPACE" --wait
 ! "${K[@]}" get deployment "$RELEASE-llm-inference-platform" --namespace "$NAMESPACE" >/dev/null 2>&1
 ! "${K[@]}" get service "$RELEASE-llm-inference-platform-metrics" --namespace "$NAMESPACE" >/dev/null 2>&1
 ! "${K[@]}" get clusterrole "$RELEASE-llm-inference-platform" >/dev/null 2>&1
