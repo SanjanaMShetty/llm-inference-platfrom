@@ -45,6 +45,12 @@ rules:
   - update
   - watch
 - apiGroups:
+  - autoscaling
+  resources:
+  - horizontalpodautoscalers
+  verbs:
+  - list
+- apiGroups:
   - coordination.k8s.io
   resources:
   - leases

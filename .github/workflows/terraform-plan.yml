@@ -1,0 +1,93 @@
+name: terraform-plan
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_plan:
+        description: "Confirm that you want to create a cloud-backed Terraform plan."
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  plan:
+    if: inputs.run_plan
+    runs-on: ubuntu-latest
+    environment: cloud-plan
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_PLAN_ROLE_ARN: ${{ vars.TF_PLAN_ROLE_ARN }}
+      TF_OWNER: ${{ vars.TF_OWNER }}
+      TF_CLUSTER_ADMIN_PRINCIPAL_ARN: ${{ vars.TF_CLUSTER_ADMIN_PRINCIPAL_ARN }}
+      TF_CLUSTER_ENDPOINT_PUBLIC_ACCESS_CIDRS: ${{ vars.TF_CLUSTER_ENDPOINT_PUBLIC_ACCESS_CIDRS }}
+      TF_GPU_AMI_RELEASE_VERSION: ${{ vars.TF_GPU_AMI_RELEASE_VERSION }}
+      TF_BUDGET_ALERT_EMAIL: ${{ vars.TF_BUDGET_ALERT_EMAIL }}
+      TF_MONTHLY_BUDGET_USD: ${{ vars.TF_MONTHLY_BUDGET_USD }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check planning inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for name in AWS_REGION TF_STATE_BUCKET TF_PLAN_ROLE_ARN TF_OWNER \
+            TF_CLUSTER_ADMIN_PRINCIPAL_ARN TF_CLUSTER_ENDPOINT_PUBLIC_ACCESS_CIDRS \
+            TF_GPU_AMI_RELEASE_VERSION TF_BUDGET_ALERT_EMAIL TF_MONTHLY_BUDGET_USD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing cloud-plan environment variable: $name" >&2
+              exit 1
+            fi
+          done
+          jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0) and (index("0.0.0.0/0") | not)' \
+            <<<"$TF_CLUSTER_ENDPOINT_PUBLIC_ACCESS_CIDRS" >/dev/null
+      - uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.TF_PLAN_ROLE_ARN }}
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.14.3
+      - name: Initialize remote state
+        run: >-
+          terraform -chdir=infra/terraform/envs/evidence init
+          -input=false
+          -lockfile=readonly
+          -backend-config="bucket=$TF_STATE_BUCKET"
+          -backend-config="region=$AWS_REGION"
+          -backend-config="encrypt=true"
+          -backend-config="use_lockfile=true"
+      - name: Build plan inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jq -n \
+            --arg aws_region "$AWS_REGION" \
+            --arg owner "$TF_OWNER" \
+            --arg admin "$TF_CLUSTER_ADMIN_PRINCIPAL_ARN" \
+            --argjson cidrs "$TF_CLUSTER_ENDPOINT_PUBLIC_ACCESS_CIDRS" \
+            --arg gpu_release "$TF_GPU_AMI_RELEASE_VERSION" \
+            --arg budget_email "$TF_BUDGET_ALERT_EMAIL" \
+            --argjson budget "$TF_MONTHLY_BUDGET_USD" \
+            '{
+              aws_region: $aws_region,
+              owner: $owner,
+              cluster_admin_principal_arn: $admin,
+              cluster_endpoint_public_access_cidrs: $cidrs,
+              gpu_ami_release_version: $gpu_release,
+              budget_alert_email: $budget_email,
+              monthly_budget_usd: $budget
+            }' > "$RUNNER_TEMP/evidence.tfvars.json"
+      - name: Create a plan only
+        run: >-
+          terraform -chdir=infra/terraform/envs/evidence plan
+          -input=false
+          -lock-timeout=5m
+          -no-color
+          -var-file="$RUNNER_TEMP/evidence.tfvars.json"
+      - name: Summarize
+        run: |
+          echo "Terraform plan completed. No apply step is available in this workflow." >> "$GITHUB_STEP_SUMMARY"

@@ -56,8 +56,9 @@ proportional to model size divided by read throughput. Measure it (`bytesVerifie
 
 The design avoids assumptions that break on NFS-style storage:
 
-- **No `flock`.** The lock is a file created with `O_EXCL`, which is atomic on local file
-  systems and on NFSv3 and later.
+- **No `flock`.** The preloader writes a candidate file before publishing it with a hard
+  link. The cache volume must support hard links. A link fails if another replica has
+  already published a lock, and waiters can recover a partial lock left by an older build.
 - **No clock comparison between nodes.** A waiter does not read a lock's modification time.
   The holder rewrites the lock's content every quarter of the stale timeout, and a waiter
   calls it stale only when the content has not changed for the whole timeout, measured on

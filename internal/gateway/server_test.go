@@ -112,7 +112,7 @@ func writeFixtureResponse(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"id":      "fixture-response",
 		"choices": []any{map[string]any{"message": map[string]string{"content": "fixture-answer"}}},
-		"usage":   map[string]int64{"total_tokens": 3},
+		"usage":   map[string]int64{"total_tokens": 3, "completion_tokens": 1},
 	})
 }
 
@@ -190,7 +190,12 @@ func TestTenantCacheIsolationAndPrefixSalt(t *testing.T) {
 	var salts atomic.Value
 	fixture := standardBackend()
 	fixture.handler = func(w http.ResponseWriter, r *http.Request) {
-		salt := r.Header.Get("X-Prefix-Cache-Salt")
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		salt, _ := payload["cache_salt"].(string)
 		if old, ok := salts.Load().([]string); ok {
 			salts.Store(append(old, salt))
 		} else {
@@ -201,7 +206,8 @@ func TestTenantCacheIsolationAndPrefixSalt(t *testing.T) {
 	}
 	f := newGatewayFixture(t, []backendFixture{fixture}, standardPolicies(), 20, time.Minute)
 	body := map[string]any{"model": "test-model", "messages": []any{map[string]string{"role": "user", "content": "identical"}}}
-	if res, _ := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", body, map[string]string{"X-Tenant-ID": "tenant-b"}); res.StatusCode != http.StatusOK {
+	body["cache_salt"] = "caller-controlled"
+	if res, _ := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", body, map[string]string{"X-Tenant-ID": "tenant-b", "X-Prefix-Cache-Salt": "caller-controlled"}); res.StatusCode != http.StatusOK {
 		t.Fatalf("tenant A request status = %d", res.StatusCode)
 	}
 	if res, _ := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-b-0123456789", body, nil); res.StatusCode != http.StatusOK {
@@ -214,8 +220,81 @@ func TestTenantCacheIsolationAndPrefixSalt(t *testing.T) {
 		t.Fatalf("backend calls = %d, want 2 (A miss, B miss, A hit)", got)
 	}
 	gotSalts, _ := salts.Load().([]string)
-	if len(gotSalts) != 2 || gotSalts[0] == "" || gotSalts[1] == "" || gotSalts[0] == gotSalts[1] {
+	if len(gotSalts) != 2 || gotSalts[0] != f.server.prefixSalt("tenant-a", 0) || gotSalts[1] != f.server.prefixSalt("tenant-b", 0) || gotSalts[0] == gotSalts[1] {
 		t.Fatalf("prefix salts = %v, want distinct non-empty tenant salts", gotSalts)
+	}
+}
+
+func TestUnsupportedBackendDoesNotReceiveCallerCacheSalt(t *testing.T) {
+	fixture := standardBackend()
+	fixture.supportsPrefixSalt = false
+	fixture.handler = func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if _, present := body["cache_salt"]; present {
+			http.Error(w, "unexpected cache_salt", http.StatusBadRequest)
+			return
+		}
+		writeFixtureResponse(w)
+	}
+	f := newGatewayFixture(t, []backendFixture{fixture}, standardPolicies(), 20, time.Minute)
+	res, _ := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", map[string]any{"cache_salt": "caller-controlled"}, nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+}
+
+func TestOutputQuotaUsesForwardedLimitAndCompletionUsage(t *testing.T) {
+	fixture := standardBackend()
+	fixture.handler = func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Limit int `json:"max_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Limit != 3 {
+			http.Error(w, "incorrect output limit", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set(contentTypeHeader, contentTypeJSON)
+		_, _ = io.WriteString(w, `{"usage":{"total_tokens":100,"completion_tokens":2}}`)
+	}
+	policies := standardPolicies()
+	tenant := policies["tenant-a"]
+	tenant.TokenQuotaPerHour = 5
+	policies["tenant-a"] = tenant
+	f := newGatewayFixture(t, []backendFixture{fixture}, policies, 20, time.Minute)
+	const key = "test-api-key-tenant-a-0123456789"
+	for _, tc := range []struct {
+		prompt string
+		fields map[string]any
+		status int
+	}{
+		{"multiple choices exceed quota", map[string]any{"max_tokens": 3, "n": 2}, 429},
+		{"bad limit", map[string]any{"max_tokens": 1.5}, 400},
+		{"first", map[string]any{"max_tokens": 3}, 200},
+		{"second", map[string]any{"max_completion_tokens": 3}, 200},
+		{"third", map[string]any{"max_tokens": 3}, 429},
+	} {
+		tc.fields["messages"] = []any{map[string]string{"role": "user", "content": tc.prompt}}
+		res, body := sendGatewayRequest(t, f.endpoint.URL, key, tc.fields, nil)
+		if res.StatusCode != tc.status {
+			t.Fatalf("%s: status = %d, want %d: %s", tc.prompt, res.StatusCode, tc.status, body)
+		}
+	}
+}
+
+func TestGatewayPreservesRouterRejection(t *testing.T) {
+	fixture := standardBackend()
+	fixture.handler = func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "2")
+		http.Error(w, "queue full", http.StatusTooManyRequests)
+	}
+	f := newGatewayFixture(t, []backendFixture{fixture}, standardPolicies(), 20, time.Minute)
+	res, _ := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", map[string]any{"stream": true}, nil)
+	if res.StatusCode != http.StatusTooManyRequests || res.Header.Get("Retry-After") != "2" {
+		t.Fatalf("got status %d and Retry-After %q", res.StatusCode, res.Header.Get("Retry-After"))
 	}
 }
 
@@ -376,7 +455,7 @@ func TestStreamingRecordsTTFTAndRequiresDone(t *testing.T) {
 		event, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": "hello"}}}})
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", event)
 		flusher.Flush()
-		usage, _ := json.Marshal(map[string]any{"choices": []any{}, "usage": map[string]int64{"total_tokens": 4}})
+		usage, _ := json.Marshal(map[string]any{"choices": []any{}, "usage": map[string]int64{"total_tokens": 4, "completion_tokens": 2}})
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", usage)
 		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 		flusher.Flush()
@@ -458,4 +537,107 @@ func TestDisconnectedRequestReleasesReservation(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("reservation remained in Redis after client disconnect")
+}
+
+func TestInvalidRoutingRequirementsAreRejectedBeforeBackendCall(t *testing.T) {
+	f := newGatewayFixture(t, []backendFixture{standardBackend()}, standardPolicies(), 20, time.Minute)
+	for _, requirement := range []struct {
+		name string
+		body any
+	}{
+		{"non-object", "Restricted"},
+		{"unknown field", map[string]any{"classifcation": 3}},
+		{"negative classification", map[string]any{"classification": -1}},
+		{"out-of-range classification", map[string]any{"classification": 4}},
+		{"fractional classification", map[string]any{"classification": 2.5}},
+		{"wrong classification type", map[string]any{"classification": "3"}},
+		{"invalid capability", map[string]any{"capabilities": []any{"chat", 42}}},
+		{"wrong capabilities type", map[string]any{"capabilities": "chat"}},
+		{"negative latency budget", map[string]any{"latencyBudgetMs": -1}},
+		{"wrong latency budget type", map[string]any{"latencyBudgetMs": "100"}},
+		{"wrong wait budget type", map[string]any{"maxWaitMs": true}},
+	} {
+		t.Run(requirement.name, func(t *testing.T) {
+			res, body := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789",
+				map[string]any{"gateway_requirements": requirement.body}, nil)
+			if res.StatusCode != http.StatusBadRequest {
+				t.Fatalf("invalid routing metadata returned %d: %s", res.StatusCode, body)
+			}
+		})
+	}
+	if got := f.backendCalls[0].Load(); got != 0 {
+		t.Fatalf("invalid routing metadata reached backend: %d calls", got)
+	}
+}
+
+func TestJSONResponseLargerThanCacheLimitStillDelivered(t *testing.T) {
+	answer := []byte(fmt.Sprintf(`{"choices":[{"message":{"content":%q}}],"usage":{"total_tokens":3,"completion_tokens":1}}`,
+		strings.Repeat("a", 1<<20)))
+	fixture := standardBackend()
+	fixture.handler = func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(answer) }
+	f := newGatewayFixture(t, []backendFixture{fixture}, standardPolicies(), 20, time.Minute)
+	for range 2 {
+		res, body := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", map[string]any{}, nil)
+		if res.StatusCode != http.StatusOK || !bytes.Equal(body, answer) {
+			t.Fatalf("response status=%d bytes=%d, want 200 and %d bytes", res.StatusCode, len(body), len(answer))
+		}
+	}
+	if got := f.backendCalls[0].Load(); got != 2 {
+		t.Fatalf("oversized cache entry was used: %d backend calls, want 2", got)
+	}
+}
+
+func TestNonStreamInvalidOrOversizedBackendResponse(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"truncated JSON", `{"choices":[`},
+		{"response exceeds hard limit", `{"text":"` + strings.Repeat("a", maxJSONResponseBytes) + `"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := standardBackend()
+			fixture.handler = func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, tc.body) }
+			f := newGatewayFixture(t, []backendFixture{fixture}, standardPolicies(), 20, time.Minute)
+			res, body := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", map[string]any{}, nil)
+			if res.StatusCode != http.StatusBadGateway || len(body) > 100 {
+				t.Fatalf("invalid backend JSON status=%d response bytes=%d, want short 502", res.StatusCode, len(body))
+			}
+		})
+	}
+}
+
+func TestCacheKeyChangesWithBackendGeneration(t *testing.T) {
+	backend := Backend{Name: "model-a", Model: "demo", Identity: "test-model", Generation: "1"}
+	body := map[string]any{"max_tokens": 3}
+	original := cacheKeyFor("tenant-a", 2, backend, body)
+	backend.Generation = "2"
+	updated := cacheKeyFor("tenant-a", 2, backend, body)
+	backend.Identity = "different-model"
+	if original == updated || updated == cacheKeyFor("tenant-a", 2, backend, body) {
+		t.Fatal("model identity and generation must each change the answer cache key")
+	}
+}
+
+func TestStreamingValidatesEventFraming(t *testing.T) {
+	for _, tc := range []struct {
+		name, mediaType, payload string
+		status                   int
+		done                     bool
+	}{
+		{"wrong content type", "application/json", "data: [DONE]\n\n", http.StatusBadGateway, false},
+		{"malformed event then terminal", "text/event-stream", "data: {bad}\n\ndata: [DONE]\n\n", http.StatusOK, false},
+		{"incomplete terminal frame", "text/event-stream", "data: {}\n\ndata: [DONE]\n", http.StatusOK, false},
+		{"multiline event and extra data after terminal", "text/event-stream; charset=utf-8", "data: {\ndata: \"choices\": []}\n\ndata: [DONE]\n\ndata: tail\n\n", http.StatusOK, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := standardBackend()
+			fixture.handler = func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set(contentTypeHeader, tc.mediaType)
+				_, _ = io.WriteString(w, tc.payload)
+			}
+			f := newGatewayFixture(t, []backendFixture{fixture}, standardPolicies(), 20, time.Minute)
+			res, body := sendGatewayRequest(t, f.endpoint.URL, "test-api-key-tenant-a-0123456789", map[string]any{"stream": true}, nil)
+			if res.StatusCode != tc.status || bytes.Contains(body, []byte("[DONE]")) != tc.done || bytes.Contains(body, []byte("tail")) {
+				t.Fatalf("status=%d, body=%q; want status=%d and terminal=%t", res.StatusCode, body, tc.status, tc.done)
+			}
+		})
+	}
 }

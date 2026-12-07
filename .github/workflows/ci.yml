@@ -31,6 +31,8 @@ jobs:
           go-version-file: go.mod
       - run: make vet
       - run: make test
+      - name: M8 evidence input and HTTP regressions
+        run: python3 -m unittest discover -s hack -p test_m8_security.py
 
   generated:
     runs-on: ubuntu-latest
@@ -61,21 +63,28 @@ jobs:
       - run: docker build -t fakebackend:ci .
       - run: docker build -f Dockerfile.operator -t llm-platform-operator:ci .
       - run: docker build -f Dockerfile.preloader -t llm-platform-preloader:ci .
-      - uses: aquasecurity/trivy-action@v0.36.0
+      - run: docker build -f Dockerfile.gateway -t llm-platform-gateway:ci .
+      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           image-ref: fakebackend:ci
           format: table
           exit-code: '1'
           severity: CRITICAL,HIGH
-      - uses: aquasecurity/trivy-action@v0.36.0
+      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           image-ref: llm-platform-operator:ci
           format: table
           exit-code: '1'
           severity: CRITICAL,HIGH
-      - uses: aquasecurity/trivy-action@v0.36.0
+      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           image-ref: llm-platform-preloader:ci
+          format: table
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: llm-platform-gateway:ci
           format: table
           exit-code: '1'
           severity: CRITICAL,HIGH
@@ -129,17 +138,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.14.3
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: v0.64.0
       - run: terraform -chdir=infra/terraform fmt -check -recursive
-      - run: terraform -chdir=infra/terraform init -backend=false
-      - run: terraform -chdir=infra/terraform validate
-      - run: tflint --chdir=infra/terraform
-      - uses: aquasecurity/trivy-action@v0.36.0
+      - run: terraform -chdir=infra/terraform/envs/evidence init -backend=false -lockfile=readonly
+      - run: terraform -chdir=infra/terraform/envs/evidence validate
+      - run: tflint --config="$(pwd)/infra/terraform/.tflint.hcl" --chdir=infra/terraform/envs/evidence
+      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
           scan-type: config
           scan-ref: infra/terraform

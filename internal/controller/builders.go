@@ -71,7 +71,8 @@ func buildDeployment(isvc *v1alpha1.InferenceService) (*appsv1.Deployment, error
 // buildOptions carry operator-level settings that are not part of the spec.
 type buildOptions struct {
 	// preloaderImage is the image of the model-cache init container.
-	preloaderImage string
+	preloaderImage    string
+	claimTemplateName string
 }
 
 func (o buildOptions) preloader() string {
@@ -136,16 +137,8 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 	}
 
 	podSpec := corev1.PodSpec{}
-	if accelerator := spec.Accelerator; accelerator != nil {
-		claim := corev1.PodResourceClaim{Name: "accelerator"}
-		if accelerator.SharedClaimName != "" {
-			claim.ResourceClaimName = ptr.To(accelerator.SharedClaimName)
-		} else {
-			claim.ResourceClaimTemplateName = ptr.To(isvc.Name)
-		}
-		podSpec.ResourceClaims = []corev1.PodResourceClaim{claim}
-		container.Resources.Claims = []corev1.ResourceClaim{{Name: "accelerator"}}
-	}
+	configureAccelerator(isvc, opts.claimTemplateName, &podSpec, &container)
+
 	var progressDeadline *int32
 	if mc := spec.ModelCache; mc != nil {
 		volume, err := cacheVolume(isvc)
@@ -209,6 +202,30 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 	}, nil
 }
 
+func configureAccelerator(isvc *v1alpha1.InferenceService, templateName string, podSpec *corev1.PodSpec, container *corev1.Container) {
+	spec := &isvc.Spec
+	if accelerator := spec.Accelerator; accelerator != nil {
+		claim := corev1.PodResourceClaim{Name: "accelerator"}
+		if accelerator.SharedClaimName != "" {
+			claim.ResourceClaimName = ptr.To(accelerator.SharedClaimName)
+		} else {
+			name := templateName
+			if name == "" {
+				name = versionedClaimTemplateName(isvc)
+			}
+			claim.ResourceClaimTemplateName = ptr.To(name)
+		}
+		podSpec.ResourceClaims = []corev1.PodResourceClaim{claim}
+		podSpec.Tolerations = append(podSpec.Tolerations, corev1.Toleration{
+			Key:      "nvidia.com/gpu",
+			Operator: corev1.TolerationOpEqual,
+			Value:    "true",
+			Effect:   corev1.TaintEffectNoSchedule,
+		})
+		container.Resources.Claims = []corev1.ResourceClaim{{Name: "accelerator"}}
+	}
+}
+
 // buildResourceClaimTemplate creates one DRA claim per pod for a device-class request.
 // Shared claims are pre-created by an administrator and do not need a template.
 func buildResourceClaimTemplate(isvc *v1alpha1.InferenceService) (*resourcev1.ResourceClaimTemplate, error) {
@@ -229,10 +246,10 @@ func buildResourceClaimTemplate(isvc *v1alpha1.InferenceService) (*resourcev1.Re
 	}
 	return &resourcev1.ResourceClaimTemplate{
 		TypeMeta:   metav1.TypeMeta{APIVersion: resourcev1.SchemeGroupVersion.String(), Kind: "ResourceClaimTemplate"},
-		ObjectMeta: metav1.ObjectMeta{Name: isvc.Name, Namespace: isvc.Namespace, Labels: objectLabels(isvc)},
+		ObjectMeta: metav1.ObjectMeta{Name: versionedClaimTemplateName(isvc), Namespace: isvc.Namespace, Labels: objectLabels(isvc)},
 		Spec: resourcev1.ResourceClaimTemplateSpec{Spec: resourcev1.ResourceClaimSpec{Devices: resourcev1.DeviceClaim{Requests: []resourcev1.DeviceRequest{{
 			Name:    "accelerator",
-			Exactly: &resourcev1.ExactDeviceRequest{DeviceClassName: accelerator.DeviceClassName, Count: 1, Selectors: selectors},
+			Exactly: &resourcev1.ExactDeviceRequest{DeviceClassName: accelerator.DeviceClassName, AllocationMode: resourcev1.DeviceAllocationModeExactCount, Count: 1, Selectors: selectors},
 		}}}}},
 	}, nil
 }

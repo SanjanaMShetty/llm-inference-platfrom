@@ -309,8 +309,8 @@ func TestSteadyStateWithACacheMakesNoEffectiveWrites(t *testing.T) {
 	if d.creates != 0 || d.updates != 0 || d.deletes != 0 || d.statusWrites != 0 {
 		t.Errorf("steady state wrote: %+v", d)
 	}
-	if d.patches != 4*rounds {
-		t.Errorf("apply patches = %d over %d reconciles, want %d (claim, InferencePool, Deployment, Service)", d.patches, rounds, 4*rounds)
+	if d.patches != 3*rounds {
+		t.Errorf("apply patches = %d over %d reconciles, want %d (claim, Deployment, and Service; envtest does not install the InferencePool CRD)", d.patches, rounds, 3*rounds)
 	}
 	t.Logf("steady state with a cache, per reconcile: %d server-side apply requests (no-ops), %d status writes, %d creates/updates/deletes",
 		d.patches/rounds, d.statusWrites/rounds, d.creates+d.updates+d.deletes)

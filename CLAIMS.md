@@ -6,10 +6,9 @@ the experiment that backs it. Delete claims you cannot back. Status is one of:
 
 | ID | Claim | Experiment | Status | Raw data |
 |----|-------|------------|--------|----------|
-| C-001 | The fake backend's median TTFT and decode rate match its configuration within 25% | `experiments/m0-fakebackend-validation` | measured | |
-| C-002 | A client disconnect releases the backend slot and is counted | `internal/fakebackend` tests + `experiments/m0-fakebackend-validation` | measured | |
-| C-003 | The waiting gauge rises when concurrency exceeds the configured limit | `experiments/m0-fakebackend-validation` | measured | |
-
+| C-001 | The fake backend's median TTFT and decode rate match its configuration within 25% | [M0 fake backend](experiments/m0-fakebackend-validation/README.md) | measured | [Run notes and samples](experiments/m0-fakebackend-validation/README.md) |
+| C-002 | A client disconnect releases the backend slot and is counted | `internal/fakebackend` tests + [M0 fake backend](experiments/m0-fakebackend-validation/README.md) | measured | [Backend tests](internal/fakebackend/server_test.go) |
+| C-003 | The waiting gauge rises when concurrency exceeds the configured limit | [M0 fake backend](experiments/m0-fakebackend-validation/README.md) | measured | [Run notes and samples](experiments/m0-fakebackend-validation/README.md) |
 | C-201 | After the first replica populates the cache, later replicas fetch zero bytes | experiments/m2-model-cache | measured | raw/coldwarm.csv, raw/e2e.txt |
 | C-202 | Three replicas starting together on an empty cache produce exactly one downloader | experiments/m2-model-cache | measured | raw/e2e.txt |
 | C-203 | A truncated file is repaired by fetching only that file; a flipped byte is caught by Checksum but not Size mode | experiments/m2-model-cache | measured | raw/e2e.txt |
@@ -19,9 +18,11 @@ the experiment that backs it. Delete claims you cannot back. Status is one of:
 | C-301 | The M3 Helm chart installs the operator and CRD, reconciles a sample to Ready, exports its phase metric, and removes release-owned runtime resources on uninstall | experiments/m3-packaging-observability | measured | raw/e2e.txt, raw/environment.txt |
 | C-401 | Under a staged synthetic ramp, a new replica becomes Ready before p95 TTFT crosses its configured target | `experiments/m4-autoscaling` | planned | |
 | C-402 | The operator reports KEDA absence and unsupported backend metrics without resetting the Deployment below `minReplicas` | `experiments/m4-autoscaling`; `TestReconcileWithoutKEDAKeepsMinimumReplicasAndReportsMissingDependency`; `TestBackendWithoutMetricsStaysAtMinimumAndReportsReason` | planned | |
-
+| C-501 | The gateway enforces tenant cache and quota isolation in local tests and has a documented fake-backend latency sweep | [M5 gateway validation](experiments/m5-gateway-validation/README.md) | measured | [Local latency CSV](experiments/m5-gateway-validation/raw/latency-summary.csv), [gateway tests](internal/gateway/server_test.go) |
 | C-701 | Under a saturated shared pool, a higher-priority request completes before queued lower-priority requests, and expired low-priority work receives 429/timeout while high-priority work is served | `experiments/m7-priority-flow-control` | planned | |
 | C-702 | At equal priority, llm-d fairness gives two tenant flows comparable served counts under the same burst | `experiments/m7-priority-flow-control` | planned | |
+| C-801 | A tagged AWS EKS GPU evidence environment can be provisioned, benchmarked, destroyed, and verified with zero tagged leftovers | experiments/m8-cloud-gpu | planned | |
+| C-802 | Real-GPU throughput, TTFT, and inter-chunk latency form a reproducible concurrency/load-rate curve for a pinned model and image | experiments/m8-cloud-gpu | planned | |
 
 ## Rules
 

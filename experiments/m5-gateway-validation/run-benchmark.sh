@@ -8,6 +8,8 @@ RATE="${RATE:-20/s}"
 DURATION="${DURATION:-5s}"
 OUT="${OUT:-experiments/m5-gateway-validation/raw}"
 mkdir -p "$OUT"
+target_dir="$(mktemp -d)"
+trap 'rm -f "$target_dir/direct.targets" "$target_dir/gateway.targets"; rmdir "$target_dir"' EXIT
 
 cat > "$OUT/request.json" <<'JSON'
 {"model":"fake-llm","messages":[{"role":"user","content":"benchmark request"}],"stream":true,"max_tokens":8,"gateway_requirements":{"classification":1,"latencyBudgetMs":1000,"capabilities":["chat","streaming"]}}
@@ -22,8 +24,8 @@ make_target() {
     printf '@%s/request.json\n\n' "$OUT"
   } > "$path"
 }
-make_target "$OUT/direct.targets" "$DIRECT_URL"
-make_target "$OUT/gateway.targets" "$GATEWAY_URL" "$API_KEY"
+make_target "$target_dir/direct.targets" "$DIRECT_URL"
+make_target "$target_dir/gateway.targets" "$GATEWAY_URL" "$API_KEY"
 
 run_one() {
   local label="$1" target="$2"
@@ -32,12 +34,12 @@ run_one() {
 }
 
 # Alternate order to reduce warm-up and ordering bias.
-run_one direct-1 "$OUT/direct.targets"
-run_one gateway-1 "$OUT/gateway.targets"
-run_one gateway-2 "$OUT/gateway.targets"
-run_one direct-2 "$OUT/direct.targets"
-run_one direct-3 "$OUT/direct.targets"
-run_one gateway-3 "$OUT/gateway.targets"
+run_one direct-1 "$target_dir/direct.targets"
+run_one gateway-1 "$target_dir/gateway.targets"
+run_one gateway-2 "$target_dir/gateway.targets"
+run_one direct-2 "$target_dir/direct.targets"
+run_one direct-3 "$target_dir/direct.targets"
+run_one gateway-3 "$target_dir/gateway.targets"
 
 python3 - "$OUT" <<'PY'
 import csv, json, pathlib, sys

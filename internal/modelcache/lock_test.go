@@ -106,6 +106,29 @@ func TestStaleLockIsTakenOver(t *testing.T) {
 	}
 }
 
+func TestIncompletePublishedLockIsRecovered(t *testing.T) {
+	for name, contents := range map[string]string{"empty": "", "partial": `{"token":`} {
+		t.Run(name, func(t *testing.T) {
+			p := lockPath(t)
+			if err := os.WriteFile(p, []byte(contents), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+
+			l, err := Acquire(ctx, p, LockOptions{StaleAfter: 50 * time.Millisecond, PollInterval: 10 * time.Millisecond}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Release()
+			got, err := readLock(p)
+			if err != nil || got.Token != l.token {
+				t.Fatalf("expected a complete lock for the new owner, got %+v: %v", got, err)
+			}
+		})
+	}
+}
+
 func TestAcquireHonoursCancellation(t *testing.T) {
 	p := lockPath(t)
 	holder, err := Acquire(context.Background(), p, LockOptions{StaleAfter: 5 * time.Second, PollInterval: 10 * time.Millisecond}, nil)

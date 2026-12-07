@@ -48,7 +48,8 @@ const (
 // InferenceServiceReconciler reconciles InferenceService objects.
 type InferenceServiceReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	APIReader client.Reader
+	Scheme    *runtime.Scheme
 	// PreloaderImage is the image of the model-cache init container. Empty means
 	// the built-in default.
 	PreloaderImage string
@@ -64,6 +65,7 @@ type InferenceServiceReconciler struct {
 // +kubebuilder:rbac:groups=inference.llmplatform.dev,resources=inferenceservices,verbs=get;list;watch;update;patch
 // +kubebuilder:rbac:groups=inference.llmplatform.dev,resources=inferenceservices/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=autoscaling,resources=horizontalpodautoscalers,verbs=list
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
@@ -117,7 +119,10 @@ func (r *InferenceServiceReconciler) Reconcile(ctx context.Context, req ctrl.Req
 	auto := autoscalingResult{condition: autoCondition(&isvc, metav1.ConditionUnknown, "WaitingForDeployment", "waiting for the InferenceService Deployment to reconcile")}
 	priority := priorityResult{}
 	if applyErr == nil {
-		auto = r.reconcileAutoscaler(ctx, &isvc)
+		if err := r.cleanupClaimTemplates(ctx, &isvc, dep, pods); err != nil {
+			return ctrl.Result{}, err
+		}
+		auto = r.reconcileAutoscaler(ctx, &isvc, dep)
 		priority = r.reconcilePriority(ctx, &isvc)
 	}
 	allocatedDevices, err := r.allocatedDevices(ctx, pods)
@@ -154,42 +159,28 @@ func (r *InferenceServiceReconciler) applyChildren(ctx context.Context, isvc *v1
 	if err != nil {
 		return nil, err
 	}
+	options := buildOptions{preloaderImage: r.PreloaderImage}
 	if claimTemplate != nil {
+		if err := r.preserveLegacyClaimTemplate(ctx, isvc, claimTemplate); err != nil {
+			return nil, err
+		}
 		if err := controllerutil.SetControllerReference(isvc, claimTemplate, r.Scheme); err != nil {
 			return nil, fmt.Errorf("set owner on ResourceClaimTemplate: %w", err)
 		}
-		claimPatch, err := serverSideApplyPatch(claimTemplate)
-		if err != nil {
-			return nil, fmt.Errorf("marshal ResourceClaimTemplate apply patch: %w", err)
-		}
-		if err := r.Patch(ctx, claimTemplate, claimPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+		if err := r.applyOwnedChild(ctx, isvc, claimTemplate); err != nil {
 			return nil, fmt.Errorf("apply ResourceClaimTemplate: %w", err)
 		}
-	} else {
-		stale := &resourcev1.ResourceClaimTemplate{}
-		stale.Name = isvc.Name
-		stale.Namespace = isvc.Namespace
-		if err := r.Get(ctx, client.ObjectKey{Namespace: isvc.Namespace, Name: isvc.Name}, stale); err != nil {
-			if !apierrors.IsNotFound(err) {
-				return nil, fmt.Errorf("get obsolete ResourceClaimTemplate: %w", err)
-			}
-		} else if err := r.Delete(ctx, stale); err != nil {
-			return nil, fmt.Errorf("delete obsolete ResourceClaimTemplate: %w", err)
-		}
+		options.claimTemplateName = claimTemplate.Name
 	}
 
-	dep, err := buildDeploymentWith(isvc, buildOptions{preloaderImage: r.PreloaderImage})
+	dep, err := buildDeploymentWith(isvc, options)
 	if err != nil {
 		return nil, err
 	}
 	if err := controllerutil.SetControllerReference(isvc, dep, r.Scheme); err != nil {
 		return nil, fmt.Errorf("set owner on Deployment: %w", err)
 	}
-	applyPatch, err := serverSideApplyPatch(dep)
-	if err != nil {
-		return nil, fmt.Errorf("marshal Deployment apply patch: %w", err)
-	}
-	if err := r.Patch(ctx, dep, applyPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+	if err := r.applyOwnedChild(ctx, isvc, dep); err != nil {
 		return nil, fmt.Errorf("apply Deployment: %w", err)
 	}
 	// dep now holds the server's version, including managedFields and status.
@@ -198,17 +189,13 @@ func (r *InferenceServiceReconciler) applyChildren(ctx context.Context, isvc *v1
 	if err := controllerutil.SetControllerReference(isvc, svc, r.Scheme); err != nil {
 		return dep, fmt.Errorf("set owner on Service: %w", err)
 	}
-	applyPatch, err = serverSideApplyPatch(svc)
-	if err != nil {
-		return dep, fmt.Errorf("marshal Service apply patch: %w", err)
-	}
-	if err := r.Patch(ctx, svc, applyPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+	if err := r.applyOwnedChild(ctx, isvc, svc); err != nil {
 		return dep, fmt.Errorf("apply Service: %w", err)
 	}
 
 	// Nobody owns spec.replicas yet: this Deployment was just created. Set the
-	// initial count once, as a separate field manager. After this, an autoscaler
-	// (or kubectl scale) owns it and the operator never touches it again.
+	// initial count once, as a separate field manager. Fixed replica mode
+	// can reuse this field manager when no HPA is writing the scale.
 	if !replicasOwned(dep) {
 		replicas := initialReplicas(isvc)
 		if err := r.bootstrapReplicas(ctx, dep, replicas); err != nil {
@@ -237,18 +224,9 @@ func (r *InferenceServiceReconciler) reconcileModelCache(ctx context.Context, is
 }
 
 func (r *InferenceServiceReconciler) deleteModelCacheClaim(ctx context.Context, isvc *v1alpha1.InferenceService, key types.NamespacedName) (*corev1.PersistentVolumeClaim, error) {
-	var existing corev1.PersistentVolumeClaim
-	err := r.Get(ctx, key, &existing)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get cache claim: %w", err)
-	}
-	if metav1.IsControlledBy(&existing, isvc) && existing.DeletionTimestamp.IsZero() {
-		if err := r.Delete(ctx, &existing); client.IgnoreNotFound(err) != nil {
-			return nil, fmt.Errorf("delete cache claim: %w", err)
-		}
+	existing := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}}
+	if _, err := r.deleteOwnedChild(ctx, isvc, existing); err != nil {
+		return nil, fmt.Errorf("delete cache claim: %w", err)
 	}
 	return nil, nil
 }
@@ -261,11 +239,7 @@ func (r *InferenceServiceReconciler) applyModelCacheClaim(ctx context.Context, i
 	if err := controllerutil.SetControllerReference(isvc, pvc, r.Scheme); err != nil {
 		return nil, fmt.Errorf("set owner on cache claim: %w", err)
 	}
-	applyPatch, err := serverSideApplyPatch(pvc)
-	if err != nil {
-		return nil, fmt.Errorf("marshal cache claim apply patch: %w", err)
-	}
-	if err := r.Patch(ctx, pvc, applyPatch, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+	if err := r.applyOwnedChild(ctx, isvc, pvc); err != nil {
 		return nil, fmt.Errorf("apply cache claim: %w", err)
 	}
 	return pvc, nil
@@ -276,8 +250,9 @@ func (r *InferenceServiceReconciler) bootstrapReplicas(ctx context.Context, dep 
 		"apiVersion": appsv1.SchemeGroupVersion.String(),
 		"kind":       "Deployment",
 		"metadata": map[string]interface{}{
-			"name":      dep.Name,
-			"namespace": dep.Namespace,
+			"name":            dep.Name,
+			"namespace":       dep.Namespace,
+			"resourceVersion": dep.ResourceVersion,
 		},
 		"spec": map[string]interface{}{
 			"replicas": int64(replicas),
@@ -322,6 +297,9 @@ func podToInferenceService(_ context.Context, obj client.Object) []reconcile.Req
 
 // SetupWithManager registers the controller and its watches.
 func (r *InferenceServiceReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if r.APIReader == nil {
+		r.APIReader = mgr.GetAPIReader()
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("inferenceservice").
 		// Only spec changes matter for the InferenceService itself; ignoring

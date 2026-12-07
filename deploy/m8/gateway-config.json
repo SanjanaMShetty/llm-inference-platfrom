@@ -1,0 +1,35 @@
+{
+  "listen": ":8080",
+  "redisAddress": "m8-redis.m8.svc.cluster.local:6379",
+  "cacheMaxEntries": 64,
+  "tenants": {
+    "interactive-team": {
+      "allowedModels": [],
+      "maxClassification": 2,
+      "requestsPerMinute": 100000,
+      "maxConcurrent": 128,
+      "tokenQuotaPerHour": 100000000,
+      "inferenceObjective": "demo-vllm"
+    },
+    "batch-team": {
+      "allowedModels": [],
+      "maxClassification": 2,
+      "requestsPerMinute": 100000,
+      "maxConcurrent": 128,
+      "tokenQuotaPerHour": 100000000,
+      "inferenceObjective": "m8-batch"
+    }
+  },
+  "backends": [
+    {
+      "name": "demo-vllm",
+      "url": "http://llm-d-router-proxy.m8.svc.cluster.local:8081",
+      "healthMode": "vllm-kubernetes",
+      "healthNamespace": "m8",
+      "healthService": "demo-vllm",
+      "healthURL": "http://demo-vllm.m8.svc.cluster.local",
+      "capabilities": ["chat", "streaming"],
+      "supportsPrefixSalt": true
+    }
+  ]
+}

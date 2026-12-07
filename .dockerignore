@@ -3,3 +3,10 @@ bin
 experiments
 docs
 *.md
+infra
+**/.terraform
+**/*.tfstate*
+**/*.tfvars*
+**/*.tfplan
+**/.env*
+config/gateway.json
