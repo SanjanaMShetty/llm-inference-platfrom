@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture vLLM and available DCGM Prometheus time series over an M8 benchmark window."""
 
-from m8_safety import endpoint_url, evidence_path, open_measurement
+from m8_safety import endpoint_url, evidence_path, measurement_request
 
 import argparse
 import json
@@ -31,16 +31,14 @@ def main():
     origin = endpoint_url(args.url)
     output_path = evidence_path(args.output)
     query = '{__name__=~"vllm.*|DCGM_FI_DEV_GPU_UTIL(_RATIO)?"}'
-    params = urllib.parse.urlencode({
+    params = {
         "query": query,
         "start": str(args.start),
         "end": str(args.end),
         "step": args.step,
-    })
-    url = origin + "/api/v1/query_range?" + params
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    }
     try:
-        with open_measurement(request, timeout=60) as response:
+        with measurement_request(origin, "metrics", 60, query=params, headers={"Accept": "application/json"}) as response:
             result = json.load(response)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeError) as exc:
         print(f"Prometheus range query failed: {exc}", file=sys.stderr)

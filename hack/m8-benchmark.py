@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OpenAI-compatible streaming benchmark for the M8 GPU evidence run."""
 
-from m8_safety import endpoint_url, evidence_path, prompt_path, open_measurement
+from m8_safety import endpoint_url, evidence_path, prompt_path, measurement_request
 
 import argparse
 import concurrent.futures
@@ -67,7 +67,6 @@ def print_latency_summary(label, values):
 def request_once(args, prompt, request_id, mode, warmup=False, scheduled_epoch=None):
     started_epoch = time.time()
     started = time.monotonic()
-    url = endpoint_url(args.url) + "/v1/chat/completions"
     payload = {
         "model": args.model,
         "stream": True,
@@ -96,10 +95,9 @@ def request_once(args, prompt, request_id, mode, warmup=False, scheduled_epoch=N
         "error": "",
     }
     try:
-        request = urllib.request.Request(
-            url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST",
-        )
-        with open_measurement(request, timeout=args.timeout) as response:
+        with measurement_request(
+            args.url, "chat", args.timeout, payload=payload, headers=headers,
+        ) as response:
             record["status"] = response.status
             read_response(response, record, started, args.timeout)
 

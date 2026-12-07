@@ -12,7 +12,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from m8_safety import endpoint_url, evidence_path, open_measurement
+from m8_safety import endpoint_url, evidence_path, open_measurement, measurement_request
 
 
 class MeasurementHandler(BaseHTTPRequestHandler):
@@ -64,6 +64,22 @@ class EvidenceSecurityTests(unittest.TestCase):
             self.assertEqual(endpoint_url("http://m8-llm-gateway:8080"), "http://m8-llm-gateway:8080")
         with patch.dict(os.environ, {"M8_ALLOWED_HOSTS": "model.example"}):
             self.assertEqual(endpoint_url("https://model.example"), "https://model.example")
+
+    def test_rejected_destination_never_sends_request(self):
+        with patch.dict(os.environ, {"M8_ALLOWED_HOSTS": ""}), patch("m8_safety.open_measurement") as sender:
+            for origin in ("http://169.254.169.254", "file:///etc/passwd", "http://localhost@evil.invalid"):
+                with self.subTest(origin=origin), self.assertRaises(ValueError):
+                    measurement_request(origin, "chat", 1, payload={})
+            sender.assert_not_called()
+
+    def test_metrics_request_uses_fixed_path_and_encoded_query(self):
+        with patch("m8_safety.open_measurement") as sender:
+            measurement_request("http://127.0.0.1:9090", "metrics", 3,
+                                query={"query": "a&b", "start": 10, "end": 20})
+            request, timeout = sender.call_args.args
+            self.assertEqual(timeout, 3)
+            self.assertEqual(request.full_url, "http://127.0.0.1:9090/api/v1/query_range?query=a%26b&start=10&end=20")
+            self.assertIsNone(request.data)
 
     def test_stream_runs_in_each_mode_and_redirect_is_blocked(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), MeasurementHandler)

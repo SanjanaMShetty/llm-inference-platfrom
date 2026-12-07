@@ -1,5 +1,5 @@
 """Validated local evidence paths and explicitly permitted measurement endpoints."""
-import ipaddress
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -44,20 +44,34 @@ def endpoint_url(value):
         raise ValueError("Measurement URL must have an HTTP or HTTPS origin")
     if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
         raise ValueError("Measurement URL must be an origin without credentials, path, query, or fragment")
-    host = parsed.hostname.lower()
-    try:
-        local = ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        local = host in {"localhost", "m8-llm-gateway", "demo-vllm", "m8-llm-gateway.m8.svc.cluster.local", "demo-vllm.m8.svc.cluster.local"}
-    approved = {item.strip().lower() for item in os.environ.get("M8_ALLOWED_HOSTS", "").split(",") if item.strip()}
-    if not local and host not in approved:
+    requested_host = parsed.hostname.lower()
+    allowed_hosts = {
+        "localhost", "127.0.0.1", "::1", "m8-llm-gateway", "demo-vllm",
+        "m8-llm-gateway.m8.svc.cluster.local", "demo-vllm.m8.svc.cluster.local",
+    }
+    allowed_hosts.update(item.strip().lower() for item in os.environ.get("M8_ALLOWED_HOSTS", "").split(",") if item.strip())
+    # Use the trusted allowlist's value to construct the destination.
+    host = next((allowed for allowed in allowed_hosts if requested_host == allowed), None)
+    if host is None:
         raise ValueError("Endpoint host is not allowed; approve a trusted measurement host through M8_ALLOWED_HOSTS")
-    # Access port to reject malformed numeric ports before any request.
     port = parsed.port
     authority = "[" + host + "]" if ":" in host else host
     if port is not None:
         authority += ":" + str(port)
-    return urllib.parse.urlunsplit((parsed.scheme, authority, "", "", ""))
+    scheme = "https" if parsed.scheme == "https" else "http"
+    return urllib.parse.urlunsplit((scheme, authority, "", "", ""))
+
+
+def measurement_request(origin, route, timeout, *, query=None, payload=None, headers=None):
+    """Build and send a request only after validating its destination and route."""
+    routes = {"chat": "/v1/chat/completions", "metrics": "/api/v1/query_range"}
+    path = routes[route]
+    url = endpoint_url(origin) + path
+    if query is not None:
+        url += "?" + urllib.parse.urlencode(query)
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=data, headers=headers or {})
+    return open_measurement(request, timeout)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
