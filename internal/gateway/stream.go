@@ -43,17 +43,8 @@ func relaySSE(w http.ResponseWriter, resp *http.Response, started time.Time) (to
 			return tokenUsage{}, 0, false
 		}
 		done := bytes.Equal(data, []byte("[DONE]"))
-		if len(data) != 0 && !done {
-			var chunk *streamChunk
-			if json.Unmarshal(data, &chunk) != nil || chunk == nil || len(chunk.Error) != 0 && !bytes.Equal(chunk.Error, []byte("null")) {
-				return tokenUsage{}, 0, false
-			}
-			if chunk.Usage != nil {
-				usage = *chunk.Usage
-			}
-			if first == 0 && isContentChunk(chunk) {
-				first = time.Since(started)
-			}
+		if !done && !updateStreamState(data, &usage, &first, started) {
+			return tokenUsage{}, 0, false
 		}
 		if _, err := w.Write(frame); err != nil {
 			return tokenUsage{}, 0, false
@@ -63,6 +54,26 @@ func relaySSE(w http.ResponseWriter, resp *http.Response, started time.Time) (to
 			return usage, first, resp.Request.Context().Err() == nil
 		}
 	}
+}
+
+func updateStreamState(data []byte, usage *tokenUsage, first *time.Duration, started time.Time) bool {
+	if len(data) == 0 {
+		return true
+	}
+	var chunk *streamChunk
+	if json.Unmarshal(data, &chunk) != nil || chunk == nil {
+		return false
+	}
+	if len(chunk.Error) != 0 && !bytes.Equal(chunk.Error, []byte("null")) {
+		return false
+	}
+	if chunk.Usage != nil {
+		*usage = *chunk.Usage
+	}
+	if *first == 0 && isContentChunk(chunk) {
+		*first = time.Since(started)
+	}
+	return true
 }
 
 func isContentChunk(chunk *streamChunk) bool {

@@ -2,6 +2,7 @@
 """Summarize request outcomes around a measured Kubernetes rollout."""
 import argparse
 import csv
+from m8_safety import evidence_path
 
 
 def completion_epoch(row):
@@ -20,7 +21,10 @@ def main():
     if args.ready_epoch is not None and args.ready_epoch < args.rollout_start:
         parser.error("--ready-epoch cannot precede --rollout-start")
 
-    with open(args.input, newline="", encoding="utf-8") as handle:
+    input_path = evidence_path(args.input)
+    output_path = evidence_path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with input_path.open(newline="", encoding="utf-8") as handle:
         rows = [row for row in csv.DictReader(handle) if row.get("warmup") == "false"]
 
     dispatched = [row for row in rows if row.get("started_epoch")]
@@ -61,7 +65,7 @@ def main():
         else:
             result.append(f"first_successful_new_request_after_ready_epoch: {first_after_ready:.3f}")
             result.append(f"ready_to_first_success_seconds: {first_after_ready - args.ready_epoch:.3f}")
-    with open(args.output, "w", encoding="utf-8") as handle:
+    with output_path.open("w", encoding="utf-8") as handle:
         handle.write("\n".join(result) + "\n")
     print("\n".join(result))
     print(f"Rollout summary saved to {args.output}")

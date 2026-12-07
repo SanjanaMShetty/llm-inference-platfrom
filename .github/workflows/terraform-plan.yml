@@ -44,11 +44,11 @@ jobs:
           done
           jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0) and (index("0.0.0.0/0") | not)' \
             <<<"$TF_CLUSTER_ENDPOINT_PUBLIC_ACCESS_CIDRS" >/dev/null
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: aws-actions/configure-aws-credentials@cabfdba3510de1431bac9dba27511d97497fc100 # v5
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.TF_PLAN_ROLE_ARN }}
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.14.3
       - name: Initialize remote state

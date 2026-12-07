@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Capture vLLM and available DCGM Prometheus time series over an M8 benchmark window."""
 
+from m8_safety import endpoint_url, evidence_path, open_measurement
+
 import argparse
 import json
 import os
@@ -26,6 +28,8 @@ def main():
     if args.start <= 0 or args.end <= args.start:
         parser.error("--end must be later than a positive --start timestamp")
 
+    origin = endpoint_url(args.url)
+    output_path = evidence_path(args.output)
     query = '{__name__=~"vllm.*|DCGM_FI_DEV_GPU_UTIL(_RATIO)?"}'
     params = urllib.parse.urlencode({
         "query": query,
@@ -33,10 +37,10 @@ def main():
         "end": str(args.end),
         "step": args.step,
     })
-    url = args.url.rstrip("/") + "/api/v1/query_range?" + params
+    url = origin + "/api/v1/query_range?" + params
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with open_measurement(request, timeout=60) as response:
             result = json.load(response)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeError) as exc:
         print(f"Prometheus range query failed: {exc}", file=sys.stderr)
@@ -56,13 +60,13 @@ def main():
         if re.search(r"wait|queue|kv.?cache|cache.*usage", name, flags=re.IGNORECASE)
     ]
     gpu_util_names = [name for name in names if name.startswith("DCGM_FI_DEV_GPU_UTIL")]
-    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    with open(args.output, "w", encoding="utf-8") as handle:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8") as handle:
         json.dump(result, handle, indent=2)
         handle.write("\n")
 
-    index_path = os.path.splitext(args.output)[0] + "-index.txt"
-    with open(index_path, "w", encoding="utf-8") as handle:
+    index_path = output_path.with_name(output_path.stem + "-index.txt")
+    with index_path.open("w", encoding="utf-8") as handle:
         handle.write("prometheus_query: " + query + "\n")
         handle.write("start_epoch: " + str(args.start) + "\n")
         handle.write("end_epoch: " + str(args.end) + "\n")

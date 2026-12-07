@@ -30,18 +30,26 @@ func TestExpiredReservationReleasesHeldQuotaDuringTraffic(t *testing.T) {
 	if err != nil || denial != 0 {
 		t.Fatalf("expired lease still consuming quota: denial=%d err=%v", denial, err)
 	}
+	assertReservationHashes(t, store, tenant, lost, live, replacement)
+}
+
+func assertReservationHashes(t *testing.T, store *redisStore, tenant string, lost reservation, active ...reservation) {
+	t.Helper()
+	ctx := context.Background()
 	hash := tenantKey(tenant)
 	for _, key := range []string{"admit:reserved:" + hash, "admit:reserved-hours:" + hash} {
-		expired, err := store.client.HExists(ctx, key, lost.id).Result()
-		if err != nil || expired {
-			t.Fatalf("expired reservation in %s: exists=%t err=%v", key, expired, err)
+		assertReservationPresent(t, store, ctx, key, lost.id, false)
+		for _, res := range active {
+			assertReservationPresent(t, store, ctx, key, res.id, true)
 		}
-		for _, res := range []reservation{live, replacement} {
-			exists, err := store.client.HExists(ctx, key, res.id).Result()
-			if err != nil || !exists {
-				t.Fatalf("live reservation missing in %s: exists=%t err=%v", key, exists, err)
-			}
-		}
+	}
+}
+
+func assertReservationPresent(t *testing.T, store *redisStore, ctx context.Context, key, id string, want bool) {
+	t.Helper()
+	got, err := store.client.HExists(ctx, key, id).Result()
+	if err != nil || got != want {
+		t.Fatalf("reservation in %s: exists=%t, want %t (err=%v)", key, got, want, err)
 	}
 }
 

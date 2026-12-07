@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Aggregate M8 request CSVs and report usable output-token evidence."""
+from m8_safety import evidence_directory, evidence_path
+
 import csv
-import glob
 import os
 import sys
 
@@ -10,8 +11,8 @@ def main():
     if len(sys.argv) != 2:
         print("usage: m8-evidence-summary.py RUN_DIR", file=sys.stderr)
         return 2
-    run_dir = sys.argv[1]
-    files = sorted(glob.glob(os.path.join(run_dir, "*.csv")))
+    run_dir = evidence_directory(sys.argv[1])
+    files = sorted(run_dir.glob("*.csv"))
     if not files:
         print(f"No benchmark CSV files found in {run_dir}", file=sys.stderr)
         return 1
@@ -24,7 +25,7 @@ def main():
     total_429_503 = 0
     all_success_usage_known = True
     for path in files:
-        with open(path, newline="", encoding="utf-8") as handle:
+        with evidence_path(path).open(newline="", encoding="utf-8") as handle:
             rows = [row for row in csv.DictReader(handle) if row.get("warmup") == "false"]
         dispatched = [row for row in rows if row.get("started_epoch")]
         successful = [

@@ -83,11 +83,24 @@ client_created=1
 
 # Pass the key over stdin so it is absent from the Pod and exec arguments.
 run_benchmark() {
-  {
-    printf '%s\n' "$M8_INTERACTIVE_API_KEY"
-    cat hack/m8-benchmark.py
-  } | "${kube[@]}" exec -i "$client" -- python3 -u -c \
-      'import os, sys; os.environ["M8_API_KEY"] = sys.stdin.readline().strip(); exec(compile(sys.stdin.read(), "m8-benchmark.py", "exec"), {"__name__": "__main__"})' "$@"
+  M8_CLIENT_KEY="$M8_INTERACTIVE_API_KEY" python3 -c '
+import json, os
+from pathlib import Path
+print(json.dumps({
+    "key": os.environ["M8_CLIENT_KEY"],
+    "safety": Path("hack/m8_safety.py").read_text(),
+    "benchmark": Path("hack/m8-benchmark.py").read_text(),
+}))
+' | "${kube[@]}" exec -i "$client" -- python3 -u -c '
+import json, os, sys, types
+payload = json.load(sys.stdin)
+os.environ["M8_API_KEY"] = payload["key"]
+safety = types.ModuleType("m8_safety")
+safety.__file__ = "/tmp/m8_safety.py"
+sys.modules["m8_safety"] = safety
+exec(compile(payload["safety"], safety.__file__, "exec"), safety.__dict__)
+exec(compile(payload["benchmark"], "/tmp/m8-benchmark.py", "exec"), {"__name__": "__main__"})
+' "$@"
 }
 
 gateway_url="http://m8-llm-gateway:8080"
@@ -143,12 +156,11 @@ else
   echo "Could not collect the in-cluster request CSV." >&2
   csv_status=1
 fi
-if (( rollout_status == 0 && csv_status == 0 )); then
-  if ! grep -Eq '^requests_succeeded_before_restart: [1-9][0-9]*$' "$RUN_DIR/rollout-summary.txt" ||
-     ! grep -q '^ready_to_first_success_seconds:' "$RUN_DIR/rollout-summary.txt"; then
+if (( rollout_status == 0 && csv_status == 0 )) &&
+  { ! grep -Eq '^requests_succeeded_before_restart: [1-9][0-9]*$' "$RUN_DIR/rollout-summary.txt" ||
+     ! grep -q '^ready_to_first_success_seconds:' "$RUN_DIR/rollout-summary.txt"; }; then
     echo "Missing successful traffic before restart or after Ready; increase the rollout window and rerun." >&2
     csv_status=1
-  fi
 fi
 if [[ -n "${M8_PROMETHEUS_URL:-}" ]]; then
   python3 hack/capture-m8-prometheus.py \

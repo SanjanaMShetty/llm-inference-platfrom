@@ -20,7 +20,7 @@ KUBE_CONTEXT="${KUBE_CONTEXT:-$CLUSTER_NAME}"
 {
   echo "captured_at_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "git_commit: $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-  echo "git_dirty: $([ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ] && echo yes || echo no)"
+  echo "git_dirty: $([[ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]] && echo yes || echo no)"
   echo "region: $AWS_REGION"
   echo "cluster_name: $CLUSTER_NAME"
   echo "model_name: ${M8_MODEL:-not-set}"

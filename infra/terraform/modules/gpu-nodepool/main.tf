@@ -30,6 +30,11 @@ resource "aws_launch_template" "gpu" {
   name_prefix            = "${var.cluster_name}-gpu-"
   update_default_version = true
 
+  network_interfaces {
+    associate_public_ip_address = false
+    delete_on_termination       = true
+  }
+
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"

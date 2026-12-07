@@ -137,26 +137,8 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 	}
 
 	podSpec := corev1.PodSpec{}
-	if accelerator := spec.Accelerator; accelerator != nil {
-		claim := corev1.PodResourceClaim{Name: "accelerator"}
-		if accelerator.SharedClaimName != "" {
-			claim.ResourceClaimName = ptr.To(accelerator.SharedClaimName)
-		} else {
-			name := opts.claimTemplateName
-			if name == "" {
-				name = versionedClaimTemplateName(isvc)
-			}
-			claim.ResourceClaimTemplateName = ptr.To(name)
-		}
-		podSpec.ResourceClaims = []corev1.PodResourceClaim{claim}
-		podSpec.Tolerations = append(podSpec.Tolerations, corev1.Toleration{
-			Key:      "nvidia.com/gpu",
-			Operator: corev1.TolerationOpEqual,
-			Value:    "true",
-			Effect:   corev1.TaintEffectNoSchedule,
-		})
-		container.Resources.Claims = []corev1.ResourceClaim{{Name: "accelerator"}}
-	}
+	configureAccelerator(isvc, opts.claimTemplateName, &podSpec, &container)
+
 	var progressDeadline *int32
 	if mc := spec.ModelCache; mc != nil {
 		volume, err := cacheVolume(isvc)
@@ -218,6 +200,30 @@ func buildDeploymentWith(isvc *v1alpha1.InferenceService, opts buildOptions) (*a
 			},
 		},
 	}, nil
+}
+
+func configureAccelerator(isvc *v1alpha1.InferenceService, templateName string, podSpec *corev1.PodSpec, container *corev1.Container) {
+	spec := &isvc.Spec
+	if accelerator := spec.Accelerator; accelerator != nil {
+		claim := corev1.PodResourceClaim{Name: "accelerator"}
+		if accelerator.SharedClaimName != "" {
+			claim.ResourceClaimName = ptr.To(accelerator.SharedClaimName)
+		} else {
+			name := templateName
+			if name == "" {
+				name = versionedClaimTemplateName(isvc)
+			}
+			claim.ResourceClaimTemplateName = ptr.To(name)
+		}
+		podSpec.ResourceClaims = []corev1.PodResourceClaim{claim}
+		podSpec.Tolerations = append(podSpec.Tolerations, corev1.Toleration{
+			Key:      "nvidia.com/gpu",
+			Operator: corev1.TolerationOpEqual,
+			Value:    "true",
+			Effect:   corev1.TaintEffectNoSchedule,
+		})
+		container.Resources.Claims = []corev1.ResourceClaim{{Name: "accelerator"}}
+	}
 }
 
 // buildResourceClaimTemplate creates one DRA claim per pod for a device-class request.
