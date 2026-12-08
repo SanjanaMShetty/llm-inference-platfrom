@@ -183,7 +183,3 @@ Earlier milestone guides retain historical setup notes. Use the current source, 
 - [ADR 0005: shared model-weight cache](docs/adr/0005-model-weight-cache.md)
 - [ADR 0008: infrastructure and application deployment boundaries](docs/adr/0008-cloud-infrastructure-boundary.md)
 
-## Reference
-
-The [lake-of-dreams/llm-inference-platform](https://github.com/lake-of-dreams/llm-inference-platform) repository was a design reference. This repository records its own implementation choices, experiments, and limitations.
-
