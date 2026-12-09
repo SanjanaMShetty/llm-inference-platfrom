@@ -37,8 +37,8 @@ spec:
           ports:
             - {name: https, containerPort: 8443}
           resources:
-            requests: {cpu: 50m, memory: 64Mi}
-            limits: {memory: 128Mi}
+            requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
+            limits: {memory: 128Mi, ephemeral-storage: 128Mi}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: ["ALL"]}
