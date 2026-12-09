@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: m8-prometheus-tls-proxy, namespace: monitoring}
+data:
+  default.conf: |
+    server {
+      listen 8443 ssl;
+      server_name m8-prometheus-tls.monitoring.svc;
+      ssl_certificate /etc/nginx/tls/tls.crt;
+      ssl_certificate_key /etc/nginx/tls/tls.key;
+      location / {
+        proxy_pass http://prometheus-operated.monitoring.svc:9090;
+        proxy_http_version 1.1;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: m8-prometheus-tls-proxy, namespace: monitoring}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: m8-prometheus-tls-proxy}
+  template:
+    metadata:
+      labels: {app: m8-prometheus-tls-proxy}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: proxy
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          ports:
+            - {name: https, containerPort: 8443}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: tls, mountPath: /etc/nginx/tls, readOnly: true}
+            - {name: cache, mountPath: /var/cache/nginx}
+            - {name: run, mountPath: /var/run}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: m8-prometheus-tls-proxy}
+        - name: tls
+          secret: {secretName: m8-prometheus-tls-proxy}
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: m8-prometheus-tls, namespace: monitoring}
+spec:
+  selector: {app: m8-prometheus-tls-proxy}
+  ports:
+    - {name: https, port: 9090, targetPort: https}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata: {name: m8-prometheus-tls, namespace: m8}
+spec:
+  secretTargetRef:
+    - {parameter: ca, name: m8-prometheus-keda-client, key: ca}
+    - {parameter: cert, name: m8-prometheus-keda-client, key: cert}
+    - {parameter: key, name: m8-prometheus-keda-client, key: key}

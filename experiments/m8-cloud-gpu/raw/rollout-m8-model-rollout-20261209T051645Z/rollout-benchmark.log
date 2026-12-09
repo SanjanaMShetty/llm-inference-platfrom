@@ -1,0 +1,7 @@
+measurement_started_epoch=1796793437.963529
+mode=open offered_rate=1.0 requests=180 success=98 errors=82 error_rate=0.456
+TTFT ms samples=98 p50=33.1 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=98 p50=3.3 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+offered_window_seconds=180.000 drain_seconds=0.000 cohort_wall_seconds=180.000 cohort_successful_requests_per_second=0.54
+Observed completion tokens=6272 cohort_completion_tokens_per_second=34.84
+Measurements saved to: /tmp/rollout-requests.csv

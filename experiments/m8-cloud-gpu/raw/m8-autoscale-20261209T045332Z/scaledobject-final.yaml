@@ -1,0 +1,126 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  creationTimestamp: "2026-12-09T04:40:04Z"
+  finalizers:
+  - finalizer.keda.sh
+  generation: 2
+  labels:
+    app.kubernetes.io/managed-by: llm-platform-operator
+    llm-platform.io/inference-service: demo-vllm
+    scaledobject.keda.sh/name: demo-vllm
+  name: demo-vllm
+  namespace: m8
+  ownerReferences:
+  - apiVersion: inference.llmplatform.dev/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: InferenceService
+    name: demo-vllm
+    uid: f4f0eafd-5c7e-4fd6-9ef4-99a74d0eb3e6
+  resourceVersion: "10299"
+  uid: bfaddbb3-809f-4a6b-929c-85b5b1a6dca2
+spec:
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          policies:
+          - periodSeconds: 60
+            type: Pods
+            value: 1
+          selectPolicy: Min
+          stabilizationWindowSeconds: 600
+        scaleUp:
+          policies:
+          - periodSeconds: 15
+            type: Pods
+            value: 2
+          - periodSeconds: 15
+            type: Percent
+            value: 100
+          selectPolicy: Max
+          stabilizationWindowSeconds: 0
+    scalingModifiers: {}
+  maxReplicaCount: 2
+  minReplicaCount: 1
+  pollingInterval: 5
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: demo-vllm
+  triggers:
+  - authenticationRef:
+      name: m8-prometheus-tls
+    metadata:
+      authModes: tls
+      ignoreNullValues: "false"
+      query: sum(vllm:num_requests_waiting{namespace="m8",llm_platform_io_inference_service="demo-vllm"})
+      serverAddress: https://m8-prometheus-tls.monitoring.svc:9090
+      threshold: "1"
+    metricType: AverageValue
+    type: prometheus
+  - authenticationRef:
+      name: m8-prometheus-tls
+    metadata:
+      authModes: tls
+      ignoreNullValues: "false"
+      query: max(vllm:kv_cache_usage_perc{namespace="m8",llm_platform_io_inference_service="demo-vllm"})
+      serverAddress: https://m8-prometheus-tls.monitoring.svc:9090
+      threshold: "0.8"
+    metricType: Value
+    type: prometheus
+  - authenticationRef:
+      name: m8-prometheus-tls
+    metadata:
+      authModes: tls
+      ignoreNullValues: "false"
+      query: (histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{namespace="m8",llm_platform_io_inference_service="demo-vllm"}[2m])))
+        and sum(rate(vllm:time_to_first_token_seconds_bucket{namespace="m8",llm_platform_io_inference_service="demo-vllm",le="+Inf"}[2m]))
+        > 0) or vector(0)
+      serverAddress: https://m8-prometheus-tls.monitoring.svc:9090
+      threshold: "2"
+    metricType: Value
+    type: prometheus
+status:
+  authenticationsTypes: m8-prometheus-tls
+  conditions:
+  - message: ScaledObject is defined correctly and is ready for scaling
+    reason: ScaledObjectReady
+    status: "True"
+    type: Ready
+  - message: Scaling is performed because triggers are active
+    reason: ScalerActive
+    status: "True"
+    type: Active
+  - message: No fallbacks are active on this scaled object
+    reason: NoFallbackFound
+    status: "False"
+    type: Fallback
+  - status: "False"
+    type: Paused
+  - message: HPA is actively scaling
+    reason: HPAActive
+    status: "True"
+    type: HPAActive
+  externalMetricNames:
+  - s0-prometheus
+  - s1-prometheus
+  - s2-prometheus
+  hpaName: keda-hpa-demo-vllm
+  lastActiveTime: "2026-12-09T05:01:05Z"
+  originalReplicaCount: 1
+  scaleTargetGVKR:
+    group: apps
+    kind: Deployment
+    resource: deployments
+    version: v1
+  scaleTargetKind: apps/v1.Deployment
+  triggersActivity:
+    s0-prometheus:
+      isActive: false
+    s1-prometheus:
+      isActive: true
+    s2-prometheus:
+      isActive: true
+  triggersTypes: prometheus

@@ -1,0 +1,7 @@
+measurement_started_epoch=1796792773.050883
+mode=open offered_rate=64.0 requests=5760 success=2002 errors=3758 error_rate=0.652
+TTFT ms samples=2002 p50=14532.2 p95=22262.5 p99=26045.3
+Mean inter-chunk ms samples=1653 p50=35.5 p95=37.4 p99=44.0
+offered_window_seconds=90.000 drain_seconds=15.825 cohort_wall_seconds=105.825 cohort_successful_requests_per_second=18.92
+Observed completion tokens=953306 cohort_completion_tokens_per_second=9008.29
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/m8-autoscale-targeted-20261209T050559Z/autoscale-open.csv

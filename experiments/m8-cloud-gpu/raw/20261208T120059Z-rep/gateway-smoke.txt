@@ -1,0 +1,4 @@
+Smoke check direct: http=200 expected=200 content_chunks=8 passed=True
+Smoke check anonymous: http=401 expected=401 content_chunks=0 passed=True
+Smoke check interactive-team: http=200 expected=200 content_chunks=8 passed=True
+Smoke check batch-team: http=200 expected=200 content_chunks=8 passed=True

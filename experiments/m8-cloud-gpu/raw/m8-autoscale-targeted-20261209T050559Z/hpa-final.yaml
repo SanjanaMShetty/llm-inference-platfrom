@@ -1,0 +1,128 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  creationTimestamp: "2026-12-09T04:40:04Z"
+  labels:
+    app.kubernetes.io/managed-by: llm-platform-operator
+    app.kubernetes.io/name: keda-hpa-demo-vllm
+    app.kubernetes.io/part-of: demo-vllm
+    app.kubernetes.io/version: 2.21.0
+    llm-platform.io/inference-service: demo-vllm
+    scaledobject.keda.sh/name: demo-vllm
+  name: keda-hpa-demo-vllm
+  namespace: m8
+  ownerReferences:
+  - apiVersion: keda.sh/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: ScaledObject
+    name: demo-vllm
+    uid: bfaddbb3-809f-4a6b-929c-85b5b1a6dca2
+  resourceVersion: "11981"
+  uid: 7f8f29a0-bef8-499b-b805-d8c5d9a806fa
+spec:
+  behavior:
+    scaleDown:
+      policies:
+      - periodSeconds: 60
+        type: Pods
+        value: 1
+      selectPolicy: Min
+      stabilizationWindowSeconds: 600
+    scaleUp:
+      policies:
+      - periodSeconds: 15
+        type: Pods
+        value: 2
+      - periodSeconds: 15
+        type: Percent
+        value: 100
+      selectPolicy: Max
+      stabilizationWindowSeconds: 0
+  maxReplicas: 2
+  metrics:
+  - external:
+      metric:
+        name: s0-prometheus
+        selector:
+          matchLabels:
+            scaledobject.keda.sh/name: demo-vllm
+      target:
+        averageValue: "1"
+        type: AverageValue
+    type: External
+  - external:
+      metric:
+        name: s1-prometheus
+        selector:
+          matchLabels:
+            scaledobject.keda.sh/name: demo-vllm
+      target:
+        type: Value
+        value: 800m
+    type: External
+  - external:
+      metric:
+        name: s2-prometheus
+        selector:
+          matchLabels:
+            scaledobject.keda.sh/name: demo-vllm
+      target:
+        type: Value
+        value: "2"
+    type: External
+  minReplicas: 1
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: demo-vllm
+status:
+  conditions:
+  - lastTransitionTime: "2026-12-09T04:40:19Z"
+    message: recommended size matches current size
+    reason: ReadyForNewScale
+    status: "True"
+    type: AbleToScale
+  - lastTransitionTime: "2026-12-09T04:47:07Z"
+    message: 'the HPA was able to successfully calculate a replica count from external
+      metric s2-prometheus(&LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name:
+      demo-vllm,},MatchExpressions:[]LabelSelectorRequirement{},})'
+    reason: ValidMetricFound
+    status: "True"
+    type: ScalingActive
+  - lastTransitionTime: "2026-12-09T05:06:26Z"
+    message: the desired replica count is more than the maximum replica count
+    reason: TooManyReplicas
+    status: "True"
+    type: ScalingLimited
+  currentMetrics:
+  - external:
+      current:
+        averageValue: "0"
+      metric:
+        name: s0-prometheus
+        selector:
+          matchLabels:
+            scaledobject.keda.sh/name: demo-vllm
+    type: External
+  - external:
+      current:
+        value: 55m
+      metric:
+        name: s1-prometheus
+        selector:
+          matchLabels:
+            scaledobject.keda.sh/name: demo-vllm
+    type: External
+  - external:
+      current:
+        value: 22722m
+      metric:
+        name: s2-prometheus
+        selector:
+          matchLabels:
+            scaledobject.keda.sh/name: demo-vllm
+    type: External
+  currentReplicas: 2
+  desiredReplicas: 2
+  lastScaleTime: "2026-12-09T05:06:26Z"

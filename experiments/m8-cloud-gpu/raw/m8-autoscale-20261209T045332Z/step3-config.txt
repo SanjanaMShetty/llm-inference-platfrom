@@ -1,0 +1,6 @@
+step3_start_epoch=1796792378
+rate=32
+max_tokens=512
+duration=120
+step3_end_epoch=1796792506
+exit=0

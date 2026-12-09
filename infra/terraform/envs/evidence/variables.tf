@@ -106,6 +106,17 @@ variable "gpu_capacity_type" {
   }
 }
 
+variable "gpu_root_volume_size_gib" {
+  description = "GPU root EBS volume size for the pinned model-server image."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.gpu_root_volume_size_gib >= 80
+    error_message = "GPU root volume must be at least 80 GiB."
+  }
+}
+
 variable "gpu_min_size" {
   description = "Minimum GPU node count for the evidence run."
   type        = number

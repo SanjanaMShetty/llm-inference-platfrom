@@ -8,6 +8,7 @@ NVIDIA_DRA_DRIVER_VERSION="${NVIDIA_DRA_DRIVER_VERSION:-0.5.1}"
 KEDA_CHART_VERSION="${KEDA_CHART_VERSION:-2.21.0}"
 INFERENCE_EXTENSION_VERSION="${INFERENCE_EXTENSION_VERSION:-v1.6.2}"
 LLM_D_ROUTER_CHART_VERSION="${LLM_D_ROUTER_CHART_VERSION:-v1.1.0}"
+DCGM_EXPORTER_CHART_VERSION="${DCGM_EXPORTER_CHART_VERSION:-4.8.4}"
 SYSTEM_NAMESPACE="${SYSTEM_NAMESPACE:-llm-platform-system}"
 M8_NAMESPACE="${M8_NAMESPACE:-m8}"
 command -v aws >/dev/null || { echo "aws CLI is required" >&2; exit 1; }
@@ -60,12 +61,16 @@ done
 
 helm repo add kedacore https://kedacore.github.io/charts >/dev/null
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts >/dev/null
-helm repo update kedacore prometheus-community >/dev/null
+helm repo add gpu-helm-charts https://nvidia.github.io/dcgm-exporter/helm-charts >/dev/null
+helm repo update kedacore prometheus-community gpu-helm-charts >/dev/null
 helm --kube-context "$CONTEXT" upgrade --install keda kedacore/keda \
   --version "$KEDA_CHART_VERSION" --namespace keda --create-namespace --wait --timeout 10m
 helm --kube-context "$CONTEXT" upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
   --version "$PROMETHEUS_STACK_CHART_VERSION" \
+  -f "$ROOT/deploy/m8/prometheus-values.yaml" \
   --namespace monitoring --create-namespace --wait --timeout 15m
+
+helm --kube-context "$CONTEXT" upgrade --install dcgm-exporter gpu-helm-charts/dcgm-exporter --version "$DCGM_EXPORTER_CHART_VERSION" --namespace monitoring --create-namespace -f "$ROOT/deploy/m8/dcgm-values.yaml" --wait --timeout 10m
 
 kubectl --context "$CONTEXT" apply --server-side -f \
   "https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/$INFERENCE_EXTENSION_VERSION/manifests.yaml"
@@ -81,6 +86,7 @@ kubectl --context "$CONTEXT" wait --for=condition=Established --timeout=120s \
 kubectl --context "$CONTEXT" create namespace "$M8_NAMESPACE" --dry-run=client -o yaml |
   kubectl --context "$CONTEXT" apply -f -
 kubectl --context "$CONTEXT" apply --server-side -f "$ROOT/deploy/m8/vllm-podmonitor.yaml"
+KUBE_CONTEXT="$CONTEXT" bash "$ROOT/infra/scripts/install-m8-prometheus-tls.sh"
 
 WORKLOAD_ROLE="$(terraform -chdir="$TF_DIR" output -raw workload_role_arn)"
 kubectl --context "$CONTEXT" -n "$M8_NAMESPACE" annotate serviceaccount default \

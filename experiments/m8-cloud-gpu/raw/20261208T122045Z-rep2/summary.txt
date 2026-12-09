@@ -1,0 +1,2 @@
+
+Benchmark path=gateway mode=closed level=1

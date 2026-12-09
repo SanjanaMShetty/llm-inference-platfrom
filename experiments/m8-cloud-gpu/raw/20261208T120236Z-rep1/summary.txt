@@ -1,0 +1,147 @@
+
+Benchmark path=direct mode=closed level=1
+measurement_started_epoch=1796731373.716834
+mode=closed offered_rate=closed-loop requests=54 success=54 errors=0 error_rate=0.000
+TTFT ms samples=54 p50=710.6 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=54 p50=3.3 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.261 cohort_wall_seconds=60.261 cohort_successful_requests_per_second=0.90
+Observed completion tokens=6912 cohort_completion_tokens_per_second=114.70
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-closed-1.csv
+
+Benchmark path=gateway mode=closed level=1
+measurement_started_epoch=1796731439.757567
+mode=closed offered_rate=closed-loop requests=54 success=54 errors=0 error_rate=0.000
+TTFT ms samples=54 p50=716.0 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=54 p50=3.3 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.654 cohort_wall_seconds=60.654 cohort_successful_requests_per_second=0.89
+Observed completion tokens=6912 cohort_completion_tokens_per_second=113.96
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-closed-1.csv
+
+Benchmark path=gateway mode=closed level=4
+measurement_started_epoch=1796731506.124829
+mode=closed offered_rate=closed-loop requests=202 success=202 errors=0 error_rate=0.000
+TTFT ms samples=202 p50=722.8 p95=798.3 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=202 p50=3.8 p95=4.0 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.579 cohort_wall_seconds=60.579 cohort_successful_requests_per_second=3.33
+Observed completion tokens=25856 cohort_completion_tokens_per_second=426.82
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-closed-4.csv
+
+Benchmark path=direct mode=closed level=4
+measurement_started_epoch=1796731572.441771
+mode=closed offered_rate=closed-loop requests=205 success=205 errors=0 error_rate=0.000
+TTFT ms samples=205 p50=711.4 p95=757.7 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=205 p50=3.8 p95=3.9 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.676 cohort_wall_seconds=60.676 cohort_successful_requests_per_second=3.38
+Observed completion tokens=26240 cohort_completion_tokens_per_second=432.46
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-closed-4.csv
+
+Benchmark path=direct mode=closed level=16
+measurement_started_epoch=1796731638.806617
+mode=closed offered_rate=closed-loop requests=779 success=779 errors=0 error_rate=0.000
+TTFT ms samples=779 p50=729.2 p95=879.7 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=779 p50=4.1 p95=4.3 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=1.096 cohort_wall_seconds=61.096 cohort_successful_requests_per_second=12.75
+Observed completion tokens=99712 cohort_completion_tokens_per_second=1632.06
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-closed-16.csv
+
+Benchmark path=gateway mode=closed level=16
+measurement_started_epoch=1796731705.764616
+mode=closed offered_rate=closed-loop requests=757 success=757 errors=0 error_rate=0.000
+TTFT ms samples=757 p50=738.8 p95=947.9 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=757 p50=4.2 p95=4.8 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=1.262 cohort_wall_seconds=61.262 cohort_successful_requests_per_second=12.36
+Observed completion tokens=96896 cohort_completion_tokens_per_second=1581.68
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-closed-16.csv
+
+Benchmark path=gateway mode=closed level=64
+measurement_started_epoch=1796731773.354901
+mode=closed offered_rate=closed-loop requests=1553 success=1550 errors=3 error_rate=0.002
+TTFT ms samples=1550 p50=1000.7 p95=1757.7 p99=2287.1
+Mean inter-chunk ms samples=1550 p50=10.5 p95=24.8 p99=27.7
+offered_window_seconds=60.000 drain_seconds=1.398 cohort_wall_seconds=61.398 cohort_successful_requests_per_second=25.25
+Observed completion tokens=198400 cohort_completion_tokens_per_second=3231.37
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-closed-64.csv
+
+Benchmark path=direct mode=closed level=64
+measurement_started_epoch=1796731840.739975
+mode=closed offered_rate=closed-loop requests=2417 success=2417 errors=0 error_rate=0.000
+TTFT ms samples=2417 p50=786.0 p95=1184.8 p99=1458.3
+Mean inter-chunk ms samples=2417 p50=7.9 p95=9.6 p99=9.9
+offered_window_seconds=60.000 drain_seconds=1.219 cohort_wall_seconds=61.219 cohort_successful_requests_per_second=39.48
+Observed completion tokens=309376 cohort_completion_tokens_per_second=5053.62
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-closed-64.csv
+
+Benchmark path=direct mode=open level=1
+measurement_started_epoch=1796731908.667165
+mode=open offered_rate=1.0 requests=60 success=60 errors=0 error_rate=0.000
+TTFT ms samples=60 p50=711.9 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=60 p50=3.3 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.108 cohort_wall_seconds=60.108 cohort_successful_requests_per_second=1.00
+Observed completion tokens=7680 cohort_completion_tokens_per_second=127.77
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-open-1.csv
+
+Benchmark path=gateway mode=open level=1
+measurement_started_epoch=1796731974.538235
+mode=open offered_rate=1.0 requests=60 success=60 errors=0 error_rate=0.000
+TTFT ms samples=60 p50=713.6 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=60 p50=3.4 p95=unavailable(<100 samples) p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.127 cohort_wall_seconds=60.127 cohort_successful_requests_per_second=1.00
+Observed completion tokens=7680 cohort_completion_tokens_per_second=127.73
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-open-1.csv
+
+Benchmark path=gateway mode=open level=4
+measurement_started_epoch=1796732040.358608
+mode=open offered_rate=4.0 requests=240 success=240 errors=0 error_rate=0.000
+TTFT ms samples=240 p50=707.0 p95=790.5 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=240 p50=3.7 p95=3.9 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.895 cohort_wall_seconds=60.895 cohort_successful_requests_per_second=3.94
+Observed completion tokens=30720 cohort_completion_tokens_per_second=504.47
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-open-4.csv
+
+Benchmark path=direct mode=open level=4
+measurement_started_epoch=1796732107.041689
+mode=open offered_rate=4.0 requests=240 success=240 errors=0 error_rate=0.000
+TTFT ms samples=240 p50=708.2 p95=755.8 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=240 p50=3.8 p95=3.9 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=0.904 cohort_wall_seconds=60.904 cohort_successful_requests_per_second=3.94
+Observed completion tokens=30720 cohort_completion_tokens_per_second=504.40
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-open-4.csv
+
+Benchmark path=direct mode=open level=16
+measurement_started_epoch=1796732173.581924
+mode=open offered_rate=16.0 requests=960 success=960 errors=0 error_rate=0.000
+TTFT ms samples=960 p50=727.2 p95=971.2 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=960 p50=4.1 p95=4.4 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=1.129 cohort_wall_seconds=61.129 cohort_successful_requests_per_second=15.70
+Observed completion tokens=122880 cohort_completion_tokens_per_second=2010.17
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-open-16.csv
+
+Benchmark path=gateway mode=open level=16
+measurement_started_epoch=1796732240.646041
+mode=open offered_rate=16.0 requests=960 success=960 errors=0 error_rate=0.000
+TTFT ms samples=960 p50=745.4 p95=1056.1 p99=unavailable(<1000 samples)
+Mean inter-chunk ms samples=960 p50=4.1 p95=5.2 p99=unavailable(<1000 samples)
+offered_window_seconds=60.000 drain_seconds=1.157 cohort_wall_seconds=61.157 cohort_successful_requests_per_second=15.70
+Observed completion tokens=122880 cohort_completion_tokens_per_second=2009.24
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-open-16.csv
+
+Benchmark path=gateway mode=open level=64
+measurement_started_epoch=1796732307.583610
+mode=open offered_rate=64.0 requests=3840 success=2194 errors=1646 error_rate=0.429
+TTFT ms samples=2194 p50=845.9 p95=1238.1 p99=2009.1
+Mean inter-chunk ms samples=2194 p50=5.9 p95=9.3 p99=11.1
+offered_window_seconds=60.000 drain_seconds=1.260 cohort_wall_seconds=61.260 cohort_successful_requests_per_second=35.81
+Observed completion tokens=280832 cohort_completion_tokens_per_second=4584.26
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/gateway-open-64.csv
+
+Benchmark path=direct mode=open level=64
+measurement_started_epoch=1796732375.038128
+mode=open offered_rate=64.0 requests=3840 success=2286 errors=1554 error_rate=0.405
+TTFT ms samples=2286 p50=792.5 p95=1013.1 p99=1120.4
+Mean inter-chunk ms samples=2286 p50=6.9 p95=8.2 p99=8.9
+offered_window_seconds=60.000 drain_seconds=1.313 cohort_wall_seconds=61.313 cohort_successful_requests_per_second=37.28
+Observed completion tokens=292608 cohort_completion_tokens_per_second=4772.35
+Measurements saved to: /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/direct-open-64.csv
+Captured 396 Prometheus series in /home/sanjana/projects/llm-inference-platfrom/experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/vllm-prometheus-range.json
+GPU utilization metrics: DCGM_FI_DEV_GPU_UTIL
+Queue/KV metric candidates: vllm:kv_cache_usage_perc, vllm:num_requests_waiting, vllm:num_requests_waiting_by_reason, vllm:request_queue_time_seconds_bucket, vllm:request_queue_time_seconds_count, vllm:request_queue_time_seconds_created, vllm:request_queue_time_seconds_sum

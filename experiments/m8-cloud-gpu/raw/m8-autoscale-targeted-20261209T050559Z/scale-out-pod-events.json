@@ -1,0 +1,203 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "action": "Binding",
+            "apiVersion": "v1",
+            "eventTime": "2026-12-09T05:06:26.743314Z",
+            "firstTimestamp": null,
+            "involvedObject": {
+                "apiVersion": "v1",
+                "kind": "Pod",
+                "name": "demo-vllm-6d5c88b9f5-djsb8",
+                "namespace": "m8",
+                "resourceVersion": "11592",
+                "uid": "780e2704-bd60-4739-a16e-1390c3c349bd"
+            },
+            "kind": "Event",
+            "lastTimestamp": null,
+            "message": "Successfully assigned m8/demo-vllm-6d5c88b9f5-djsb8 to ip-10-40-17-171.ec2.internal",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T05:06:26Z",
+                "name": "demo-vllm-6d5c88b9f5-djsb8.18ef7d850cd1de4e",
+                "namespace": "m8",
+                "resourceVersion": "11599",
+                "uid": "2f3f8b74-0324-4de9-954a-15925091580d"
+            },
+            "reason": "Scheduled",
+            "reportingComponent": "default-scheduler",
+            "reportingInstance": "default-scheduler-ip-172-16-120-149.ec2.internal",
+            "source": {},
+            "type": "Normal"
+        },
+        {
+            "apiVersion": "v1",
+            "count": 1,
+            "eventTime": null,
+            "firstTimestamp": "2026-12-09T05:06:27Z",
+            "involvedObject": {
+                "apiVersion": "v1",
+                "fieldPath": "spec.containers{model-server}",
+                "kind": "Pod",
+                "name": "demo-vllm-6d5c88b9f5-djsb8",
+                "namespace": "m8",
+                "resourceVersion": "11598",
+                "uid": "780e2704-bd60-4739-a16e-1390c3c349bd"
+            },
+            "kind": "Event",
+            "lastTimestamp": "2026-12-09T05:06:27Z",
+            "message": "Pulling image \"vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1\"",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T05:06:27Z",
+                "name": "demo-vllm-6d5c88b9f5-djsb8.18ef7d85375dcdda",
+                "namespace": "m8",
+                "resourceVersion": "11604",
+                "uid": "ccbe5220-bdc0-4f63-812f-917bce0091e2"
+            },
+            "reason": "Pulling",
+            "reportingComponent": "kubelet",
+            "reportingInstance": "ip-10-40-17-171.ec2.internal",
+            "source": {
+                "component": "kubelet",
+                "host": "ip-10-40-17-171.ec2.internal"
+            },
+            "type": "Normal"
+        },
+        {
+            "apiVersion": "v1",
+            "count": 1,
+            "eventTime": null,
+            "firstTimestamp": "2026-12-09T05:11:28Z",
+            "involvedObject": {
+                "apiVersion": "v1",
+                "fieldPath": "spec.containers{model-server}",
+                "kind": "Pod",
+                "name": "demo-vllm-6d5c88b9f5-djsb8",
+                "namespace": "m8",
+                "resourceVersion": "11598",
+                "uid": "780e2704-bd60-4739-a16e-1390c3c349bd"
+            },
+            "kind": "Event",
+            "lastTimestamp": "2026-12-09T05:11:28Z",
+            "message": "Successfully pulled image \"vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1\" in 5m0.76s (5m0.76s including waiting). Image size: 10036574238 bytes.",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T05:11:28Z",
+                "name": "demo-vllm-6d5c88b9f5-djsb8.18ef7dcb3e1b78f3",
+                "namespace": "m8",
+                "resourceVersion": "12910",
+                "uid": "698a5db2-a103-4339-8a69-8e2f6d9f211a"
+            },
+            "reason": "Pulled",
+            "reportingComponent": "kubelet",
+            "reportingInstance": "ip-10-40-17-171.ec2.internal",
+            "source": {
+                "component": "kubelet",
+                "host": "ip-10-40-17-171.ec2.internal"
+            },
+            "type": "Normal"
+        },
+        {
+            "apiVersion": "v1",
+            "count": 1,
+            "eventTime": null,
+            "firstTimestamp": "2026-12-09T05:11:28Z",
+            "involvedObject": {
+                "apiVersion": "v1",
+                "fieldPath": "spec.containers{model-server}",
+                "kind": "Pod",
+                "name": "demo-vllm-6d5c88b9f5-djsb8",
+                "namespace": "m8",
+                "resourceVersion": "11598",
+                "uid": "780e2704-bd60-4739-a16e-1390c3c349bd"
+            },
+            "kind": "Event",
+            "lastTimestamp": "2026-12-09T05:11:28Z",
+            "message": "Container created",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T05:11:28Z",
+                "name": "demo-vllm-6d5c88b9f5-djsb8.18ef7dcb44375f64",
+                "namespace": "m8",
+                "resourceVersion": "12911",
+                "uid": "7690f36f-9a23-46e4-a1d1-abb8fdec3b55"
+            },
+            "reason": "Created",
+            "reportingComponent": "kubelet",
+            "reportingInstance": "ip-10-40-17-171.ec2.internal",
+            "source": {
+                "component": "kubelet",
+                "host": "ip-10-40-17-171.ec2.internal"
+            },
+            "type": "Normal"
+        },
+        {
+            "apiVersion": "v1",
+            "count": 1,
+            "eventTime": null,
+            "firstTimestamp": "2026-12-09T05:11:33Z",
+            "involvedObject": {
+                "apiVersion": "v1",
+                "fieldPath": "spec.containers{model-server}",
+                "kind": "Pod",
+                "name": "demo-vllm-6d5c88b9f5-djsb8",
+                "namespace": "m8",
+                "resourceVersion": "11598",
+                "uid": "780e2704-bd60-4739-a16e-1390c3c349bd"
+            },
+            "kind": "Event",
+            "lastTimestamp": "2026-12-09T05:11:33Z",
+            "message": "Container started",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T05:11:33Z",
+                "name": "demo-vllm-6d5c88b9f5-djsb8.18ef7dcc63d58456",
+                "namespace": "m8",
+                "resourceVersion": "12933",
+                "uid": "6900d1db-0ec8-420f-9315-d94e29381772"
+            },
+            "reason": "Started",
+            "reportingComponent": "kubelet",
+            "reportingInstance": "ip-10-40-17-171.ec2.internal",
+            "source": {
+                "component": "kubelet",
+                "host": "ip-10-40-17-171.ec2.internal"
+            },
+            "type": "Normal"
+        },
+        {
+            "apiVersion": "v1",
+            "count": 20,
+            "eventTime": null,
+            "firstTimestamp": "2026-12-09T05:11:37Z",
+            "involvedObject": {
+                "apiVersion": "v1",
+                "fieldPath": "spec.containers{model-server}",
+                "kind": "Pod",
+                "name": "demo-vllm-6d5c88b9f5-djsb8",
+                "namespace": "m8",
+                "resourceVersion": "11598",
+                "uid": "780e2704-bd60-4739-a16e-1390c3c349bd"
+            },
+            "kind": "Event",
+            "lastTimestamp": "2026-12-09T05:13:12Z",
+            "message": "Startup probe failed: Get \"http://10.40.17.104:8000/health\": dial tcp 10.40.17.104:8000: connect: connection refused",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T05:11:37Z",
+                "name": "demo-vllm-6d5c88b9f5-djsb8.18ef7dcd4cd4d966",
+                "namespace": "m8",
+                "resourceVersion": "13371",
+                "uid": "c2212a81-b0b7-4613-b76d-1c4fb293a5ea"
+            },
+            "reason": "Unhealthy",
+            "reportingComponent": "kubelet",
+            "reportingInstance": "ip-10-40-17-171.ec2.internal",
+            "source": {
+                "component": "kubelet",
+                "host": "ip-10-40-17-171.ec2.internal"
+            },
+            "type": "Warning"
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}

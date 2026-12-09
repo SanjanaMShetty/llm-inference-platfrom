@@ -1,0 +1,12 @@
+duration_seconds: 60
+warmup_requests_per_window: 5
+max_tokens: 128
+closed_concurrency: 1 4 16 64
+open_arrival_rates_per_second: 1 4 16 64
+open_max_inflight: 64
+direct_endpoint: http://127.0.0.1:8000
+gateway_endpoint: http://127.0.0.1:8080
+first_path: gateway
+model: Qwen/Qwen2.5-0.5B-Instruct
+prometheus_step: 15
+suite_started_epoch: 1796732457

@@ -24,19 +24,29 @@ The following commands passed after the M5 gateway changes:
 
 Gateway behavior covered by tests includes tenant-isolated answer caching and prefix salts, rate/concurrency/quota isolation, restricted-model no-fallback routing, Redis fail-closed behavior, backend identity and freshness checks, bounded cache TTL, SSE terminal-event validation and first-token timing, and reservation release on disconnect/cancellation. The disconnect test also verifies that the backend request is canceled. The race detector passed.
 
-## Matched gateway overhead
+## Matched gateway overhead — invalid comparison
 
-Command: RATE=20/s DURATION=10s experiments/m5-gateway-validation/run-benchmark.sh
+Evidence review on 2026-12-08 found that the previous summary incorrectly stated
+that both arms succeeded. The retained raw reports show:
 
-Three direct-to-fake-backend runs and three gateway-to-fake-backend runs were alternated. Each run attempted 200 requests at 20 requests/second. All requests succeeded. Values below are per-run gateway-minus-direct differences, followed by their median:
+| Arm | Requests per run | Runs | HTTP outcomes |
+|---|---:|---:|---|
+| Direct | 200 | 3 | All 200 responses |
+| Gateway | 200 | 3 | All 429 responses |
 
-| Percentile | Pair 1 | Pair 2 | Pair 3 | Median added latency |
-|---|---:|---:|---:|---:|
-| p50 | 0.026 ms | 0.594 ms | 0.473 ms | 0.473 ms |
-| p95 | -0.328 ms | 0.508 ms | 0.494 ms | 0.418 ms |
-| p99 | -0.583 ms | 1.157 ms | 0.498 ms | 0.498 ms |
+See [latency-summary.csv](raw/latency-summary.csv) and the individual
+[gateway-1](raw/gateway-1.json), [gateway-2](raw/gateway-2.json), and
+[gateway-3](raw/gateway-3.json) reports. The raw data are preserved unchanged.
+The previous sub-millisecond added-latency table compared successful inference
+with rejected requests and must not be used as gateway-overhead evidence.
+The rejection cause is not established by these saved reports.
 
-Negative differences in an individual pair reflect local scheduling and measurement noise. The sample is useful as a local gateway-overhead check, not as a production latency guarantee. Per-run data are in raw/latency-summary.csv; raw Vegeta JSON and binary reports are also retained.
+Rerun matched alternating windows with verified tenant budgets and clean,
+dedicated admission state. Retain HTTP outcomes and successful sample counts
+before calculating overhead. Report p95 only with at least 100 successful samples
+and p99 only with at least 1,000 per comparison arm/window. This correction does
+not invalidate the separate functional tests or clean-rate sweep below, but that
+short sweep still does not establish sustained capacity.
 
 ## Sustainable-rate interval
 

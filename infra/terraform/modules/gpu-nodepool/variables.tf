@@ -63,3 +63,13 @@ variable "tags" {
   description = "Project, owner, environment, and TTL tags propagated to the node group, instances, and EBS volumes."
   type        = map(string)
 }
+variable "root_volume_size_gib" {
+  description = "GPU worker root volume, including room to pull and extract the pinned vLLM image."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.root_volume_size_gib >= 80
+    error_message = "GPU root volume must be at least 80 GiB for the pinned vLLM image."
+  }
+}

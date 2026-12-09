@@ -82,16 +82,17 @@ module "system_nodepool" {
 module "gpu_nodepool" {
   source = "../../modules/gpu-nodepool"
 
-  cluster_name        = module.cluster.cluster_name
-  private_subnet_ids  = module.network.private_subnet_ids
-  instance_types      = var.gpu_instance_types
-  ami_type            = var.gpu_ami_type
-  ami_release_version = var.gpu_ami_release_version
-  capacity_type       = var.gpu_capacity_type
-  min_size            = var.gpu_min_size
-  desired_size        = var.gpu_desired_size
-  max_size            = var.gpu_max_size
-  tags                = local.resource_tags
+  cluster_name         = module.cluster.cluster_name
+  private_subnet_ids   = module.network.private_subnet_ids
+  instance_types       = var.gpu_instance_types
+  ami_type             = var.gpu_ami_type
+  ami_release_version  = var.gpu_ami_release_version
+  capacity_type        = var.gpu_capacity_type
+  root_volume_size_gib = var.gpu_root_volume_size_gib
+  min_size             = var.gpu_min_size
+  desired_size         = var.gpu_desired_size
+  max_size             = var.gpu_max_size
+  tags                 = local.resource_tags
 
   depends_on = [module.cluster]
 }

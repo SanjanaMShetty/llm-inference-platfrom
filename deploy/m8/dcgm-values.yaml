@@ -1,0 +1,15 @@
+nodeSelector:
+  llm-platform.io/node-pool: gpu
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+kubernetesDRA:
+  enabled: true
+serviceMonitor:
+  enabled: true
+  interval: 15s
+  scrapeTimeout: 10s
+  additionalLabels:
+    release: kube-prometheus-stack
