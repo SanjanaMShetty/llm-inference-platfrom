@@ -1,0 +1,33 @@
+# Replace the vLLM image with a pinned version verified for the chosen EKS
+# version, NVIDIA driver, and model; the DRA chart creates gpu.nvidia.com DeviceClass.
+apiVersion: inference.llmplatform.dev/v1alpha1
+kind: InferenceService
+metadata:
+  name: demo-vllm
+  namespace: m8
+spec:
+  model: Qwen/Qwen2.5-0.5B-Instruct
+  backend: vLLM
+  image: vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+  classification: Internal
+  priority: 100
+  accelerator:
+    deviceClassName: gpu.nvidia.com
+    minimumMemory: 1Gi
+  weightLoadTimeSeconds: 600
+  autoscaling:
+    prometheusAddress: https://m8-prometheus-tls.monitoring.svc:9090
+    prometheusTriggerAuthentication: m8-prometheus-tls
+    minReplicas: 1
+    maxReplicas: 2
+  resources:
+    cpu: "2"
+    memory: 10Gi
+  extraArgs:
+    - --revision
+    - 7ae557604adf67be50417f59c2c2f167def9a775
+    - --max-model-len
+    - "4096"
+    - --gpu-memory-utilization
+    - "0.80"
+    - --enable-prefix-caching

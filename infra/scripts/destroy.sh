@@ -89,8 +89,12 @@ if description="$(aws eks describe-cluster --name "$CLUSTER_NAME" --region "$AWS
     "llm-platform:$system_namespace"
     keda:keda
     kube-prometheus-stack:monitoring
+    dcgm-exporter:monitoring
     dra-driver-nvidia-gpu:dra-driver-nvidia-gpu
   )
+
+  kubectl --context "$context" -n monitoring delete deployment/m8-prometheus-tls-proxy service/m8-prometheus-tls configmap/m8-prometheus-tls-proxy secret/m8-prometheus-tls-proxy --ignore-not-found=true
+  kubectl --context "$context" -n "$m8_namespace" delete triggerauthentication/m8-prometheus-tls secret/m8-prometheus-keda-client --ignore-not-found=true
 
   # Delete GPU workloads before removing the device driver. A release can be
   # absent after a partial install; list errors are distinct from absence.

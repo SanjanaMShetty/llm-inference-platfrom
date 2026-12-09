@@ -1,0 +1,4 @@
+start_epoch=1796792025
+end_epoch=1796792456
+rate=8
+duration=420

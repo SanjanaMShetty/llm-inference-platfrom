@@ -1,0 +1,745 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T05:06:26Z",
+                "generateName": "demo-vllm-6d5c88b9f5-",
+                "generation": 1,
+                "labels": {
+                    "app.kubernetes.io/managed-by": "llm-platform-operator",
+                    "llm-platform.io/backend": "vLLM",
+                    "llm-platform.io/classification": "Internal",
+                    "llm-platform.io/inference-service": "demo-vllm",
+                    "pod-template-hash": "6d5c88b9f5",
+                    "topology.kubernetes.io/region": "us-east-1",
+                    "topology.kubernetes.io/zone": "us-east-1b"
+                },
+                "name": "demo-vllm-6d5c88b9f5-djsb8",
+                "namespace": "m8",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ReplicaSet",
+                        "name": "demo-vllm-6d5c88b9f5",
+                        "uid": "c75dc3dd-3540-4d32-bb28-43f6e3327e54"
+                    }
+                ],
+                "resourceVersion": "13396",
+                "uid": "780e2704-bd60-4739-a16e-1390c3c349bd"
+            },
+            "spec": {
+                "containers": [
+                    {
+                        "args": [
+                            "Qwen/Qwen2.5-0.5B-Instruct",
+                            "--host",
+                            "0.0.0.0",
+                            "--port",
+                            "8000",
+                            "--revision",
+                            "7ae557604adf67be50417f59c2c2f167def9a775",
+                            "--max-model-len",
+                            "4096",
+                            "--gpu-memory-utilization",
+                            "0.80",
+                            "--enable-prefix-caching"
+                        ],
+                        "env": [
+                            {
+                                "name": "AWS_STS_REGIONAL_ENDPOINTS",
+                                "value": "regional"
+                            },
+                            {
+                                "name": "AWS_DEFAULT_REGION",
+                                "value": "us-east-1"
+                            },
+                            {
+                                "name": "AWS_REGION",
+                                "value": "us-east-1"
+                            },
+                            {
+                                "name": "AWS_ROLE_ARN",
+                                "value": "arn:aws:iam::056520430975:role/llm-platform-m8-evidence-model-reader"
+                            },
+                            {
+                                "name": "AWS_WEB_IDENTITY_TOKEN_FILE",
+                                "value": "/var/run/secrets/eks.amazonaws.com/serviceaccount/token"
+                            }
+                        ],
+                        "image": "vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+                        "imagePullPolicy": "IfNotPresent",
+                        "livenessProbe": {
+                            "failureThreshold": 3,
+                            "httpGet": {
+                                "path": "/health",
+                                "port": "http",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 10,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 5
+                        },
+                        "name": "model-server",
+                        "ports": [
+                            {
+                                "containerPort": 8000,
+                                "name": "http",
+                                "protocol": "TCP"
+                            }
+                        ],
+                        "readinessProbe": {
+                            "failureThreshold": 3,
+                            "httpGet": {
+                                "path": "/health",
+                                "port": "http",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 5,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 3
+                        },
+                        "resources": {
+                            "claims": [
+                                {
+                                    "name": "accelerator"
+                                }
+                            ],
+                            "limits": {
+                                "memory": "10Gi"
+                            },
+                            "requests": {
+                                "cpu": "2",
+                                "memory": "10Gi"
+                            }
+                        },
+                        "securityContext": {
+                            "allowPrivilegeEscalation": false,
+                            "capabilities": {
+                                "drop": [
+                                    "ALL"
+                                ]
+                            },
+                            "seccompProfile": {
+                                "type": "RuntimeDefault"
+                            }
+                        },
+                        "startupProbe": {
+                            "failureThreshold": 120,
+                            "httpGet": {
+                                "path": "/health",
+                                "port": "http",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 5,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 3
+                        },
+                        "terminationMessagePath": "/dev/termination-log",
+                        "terminationMessagePolicy": "File",
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-kn7qn",
+                                "readOnly": true
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/eks.amazonaws.com/serviceaccount",
+                                "name": "aws-iam-token",
+                                "readOnly": true
+                            }
+                        ]
+                    }
+                ],
+                "dnsPolicy": "ClusterFirst",
+                "enableServiceLinks": true,
+                "nodeName": "ip-10-40-17-171.ec2.internal",
+                "preemptionPolicy": "PreemptLowerPriority",
+                "priority": 0,
+                "resourceClaims": [
+                    {
+                        "name": "accelerator",
+                        "resourceClaimTemplateName": "demo-vllm-dra-66d965bf7dfea824"
+                    }
+                ],
+                "restartPolicy": "Always",
+                "schedulerName": "default-scheduler",
+                "securityContext": {},
+                "serviceAccount": "default",
+                "serviceAccountName": "default",
+                "terminationGracePeriodSeconds": 30,
+                "tolerations": [
+                    {
+                        "effect": "NoSchedule",
+                        "key": "nvidia.com/gpu",
+                        "operator": "Equal",
+                        "value": "true"
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/not-ready",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/unreachable",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    }
+                ],
+                "volumes": [
+                    {
+                        "name": "aws-iam-token",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "audience": "sts.amazonaws.com",
+                                        "expirationSeconds": 86400,
+                                        "path": "token"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "name": "kube-api-access-kn7qn",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "expirationSeconds": 3607,
+                                        "path": "token"
+                                    }
+                                },
+                                {
+                                    "configMap": {
+                                        "items": [
+                                            {
+                                                "key": "ca.crt",
+                                                "path": "ca.crt"
+                                            }
+                                        ],
+                                        "name": "kube-root-ca.crt"
+                                    }
+                                },
+                                {
+                                    "downwardAPI": {
+                                        "items": [
+                                            {
+                                                "fieldRef": {
+                                                    "apiVersion": "v1",
+                                                    "fieldPath": "metadata.namespace"
+                                                },
+                                                "path": "namespace"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T05:06:27Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodReadyToStartContainers"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T05:06:26Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Initialized"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T05:13:17Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Ready"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T05:13:17Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "ContainersReady"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T05:06:26Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodScheduled"
+                    }
+                ],
+                "containerStatuses": [
+                    {
+                        "allocatedResources": {
+                            "cpu": "2",
+                            "memory": "10Gi"
+                        },
+                        "containerID": "containerd://8a48727deec384da6f433e56c954bae99bc30d83eb000c6160157ee159f58b36",
+                        "image": "sha256:0372147e2b3daa1baa5c6aa9b90ae5de2f926e25742650f91fa24dbca9cc645a",
+                        "imageID": "docker.io/vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+                        "lastState": {},
+                        "name": "model-server",
+                        "ready": true,
+                        "resources": {
+                            "claims": [
+                                {
+                                    "name": "accelerator"
+                                }
+                            ],
+                            "limits": {
+                                "memory": "10Gi"
+                            },
+                            "requests": {
+                                "cpu": "2",
+                                "memory": "10Gi"
+                            }
+                        },
+                        "restartCount": 0,
+                        "started": true,
+                        "state": {
+                            "running": {
+                                "startedAt": "2026-12-09T05:11:33Z"
+                            }
+                        },
+                        "user": {
+                            "linux": {
+                                "gid": 0,
+                                "supplementalGroups": [
+                                    0,
+                                    39
+                                ],
+                                "uid": 0
+                            }
+                        },
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-kn7qn",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/eks.amazonaws.com/serviceaccount",
+                                "name": "aws-iam-token",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            }
+                        ]
+                    }
+                ],
+                "hostIP": "10.40.17.171",
+                "hostIPs": [
+                    {
+                        "ip": "10.40.17.171"
+                    }
+                ],
+                "observedGeneration": 1,
+                "phase": "Running",
+                "podIP": "10.40.17.104",
+                "podIPs": [
+                    {
+                        "ip": "10.40.17.104"
+                    }
+                ],
+                "qosClass": "Burstable",
+                "resourceClaimStatuses": [
+                    {
+                        "name": "accelerator",
+                        "resourceClaimName": "demo-vllm-6d5c88b9f5-djsb8-accelerator-wfv46"
+                    }
+                ],
+                "startTime": "2026-12-09T05:06:26Z"
+            }
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "creationTimestamp": "2026-12-09T04:40:04Z",
+                "generateName": "demo-vllm-6d5c88b9f5-",
+                "generation": 1,
+                "labels": {
+                    "app.kubernetes.io/managed-by": "llm-platform-operator",
+                    "llm-platform.io/backend": "vLLM",
+                    "llm-platform.io/classification": "Internal",
+                    "llm-platform.io/inference-service": "demo-vllm",
+                    "pod-template-hash": "6d5c88b9f5",
+                    "topology.kubernetes.io/region": "us-east-1",
+                    "topology.kubernetes.io/zone": "us-east-1b"
+                },
+                "name": "demo-vllm-6d5c88b9f5-lkpvz",
+                "namespace": "m8",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "apps/v1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ReplicaSet",
+                        "name": "demo-vllm-6d5c88b9f5",
+                        "uid": "c75dc3dd-3540-4d32-bb28-43f6e3327e54"
+                    }
+                ],
+                "resourceVersion": "6727",
+                "uid": "514e9a29-beb7-4071-b909-183a9b7ca734"
+            },
+            "spec": {
+                "containers": [
+                    {
+                        "args": [
+                            "Qwen/Qwen2.5-0.5B-Instruct",
+                            "--host",
+                            "0.0.0.0",
+                            "--port",
+                            "8000",
+                            "--revision",
+                            "7ae557604adf67be50417f59c2c2f167def9a775",
+                            "--max-model-len",
+                            "4096",
+                            "--gpu-memory-utilization",
+                            "0.80",
+                            "--enable-prefix-caching"
+                        ],
+                        "env": [
+                            {
+                                "name": "AWS_STS_REGIONAL_ENDPOINTS",
+                                "value": "regional"
+                            },
+                            {
+                                "name": "AWS_DEFAULT_REGION",
+                                "value": "us-east-1"
+                            },
+                            {
+                                "name": "AWS_REGION",
+                                "value": "us-east-1"
+                            },
+                            {
+                                "name": "AWS_ROLE_ARN",
+                                "value": "arn:aws:iam::056520430975:role/llm-platform-m8-evidence-model-reader"
+                            },
+                            {
+                                "name": "AWS_WEB_IDENTITY_TOKEN_FILE",
+                                "value": "/var/run/secrets/eks.amazonaws.com/serviceaccount/token"
+                            }
+                        ],
+                        "image": "vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+                        "imagePullPolicy": "IfNotPresent",
+                        "livenessProbe": {
+                            "failureThreshold": 3,
+                            "httpGet": {
+                                "path": "/health",
+                                "port": "http",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 10,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 5
+                        },
+                        "name": "model-server",
+                        "ports": [
+                            {
+                                "containerPort": 8000,
+                                "name": "http",
+                                "protocol": "TCP"
+                            }
+                        ],
+                        "readinessProbe": {
+                            "failureThreshold": 3,
+                            "httpGet": {
+                                "path": "/health",
+                                "port": "http",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 5,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 3
+                        },
+                        "resources": {
+                            "claims": [
+                                {
+                                    "name": "accelerator"
+                                }
+                            ],
+                            "limits": {
+                                "memory": "10Gi"
+                            },
+                            "requests": {
+                                "cpu": "2",
+                                "memory": "10Gi"
+                            }
+                        },
+                        "securityContext": {
+                            "allowPrivilegeEscalation": false,
+                            "capabilities": {
+                                "drop": [
+                                    "ALL"
+                                ]
+                            },
+                            "seccompProfile": {
+                                "type": "RuntimeDefault"
+                            }
+                        },
+                        "startupProbe": {
+                            "failureThreshold": 120,
+                            "httpGet": {
+                                "path": "/health",
+                                "port": "http",
+                                "scheme": "HTTP"
+                            },
+                            "periodSeconds": 5,
+                            "successThreshold": 1,
+                            "timeoutSeconds": 3
+                        },
+                        "terminationMessagePath": "/dev/termination-log",
+                        "terminationMessagePolicy": "File",
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-8l7t4",
+                                "readOnly": true
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/eks.amazonaws.com/serviceaccount",
+                                "name": "aws-iam-token",
+                                "readOnly": true
+                            }
+                        ]
+                    }
+                ],
+                "dnsPolicy": "ClusterFirst",
+                "enableServiceLinks": true,
+                "nodeName": "ip-10-40-17-209.ec2.internal",
+                "preemptionPolicy": "PreemptLowerPriority",
+                "priority": 0,
+                "resourceClaims": [
+                    {
+                        "name": "accelerator",
+                        "resourceClaimTemplateName": "demo-vllm-dra-66d965bf7dfea824"
+                    }
+                ],
+                "restartPolicy": "Always",
+                "schedulerName": "default-scheduler",
+                "securityContext": {},
+                "serviceAccount": "default",
+                "serviceAccountName": "default",
+                "terminationGracePeriodSeconds": 30,
+                "tolerations": [
+                    {
+                        "effect": "NoSchedule",
+                        "key": "nvidia.com/gpu",
+                        "operator": "Equal",
+                        "value": "true"
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/not-ready",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    },
+                    {
+                        "effect": "NoExecute",
+                        "key": "node.kubernetes.io/unreachable",
+                        "operator": "Exists",
+                        "tolerationSeconds": 300
+                    }
+                ],
+                "volumes": [
+                    {
+                        "name": "aws-iam-token",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "audience": "sts.amazonaws.com",
+                                        "expirationSeconds": 86400,
+                                        "path": "token"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "name": "kube-api-access-8l7t4",
+                        "projected": {
+                            "defaultMode": 420,
+                            "sources": [
+                                {
+                                    "serviceAccountToken": {
+                                        "expirationSeconds": 3607,
+                                        "path": "token"
+                                    }
+                                },
+                                {
+                                    "configMap": {
+                                        "items": [
+                                            {
+                                                "key": "ca.crt",
+                                                "path": "ca.crt"
+                                            }
+                                        ],
+                                        "name": "kube-root-ca.crt"
+                                    }
+                                },
+                                {
+                                    "downwardAPI": {
+                                        "items": [
+                                            {
+                                                "fieldRef": {
+                                                    "apiVersion": "v1",
+                                                    "fieldPath": "metadata.namespace"
+                                                },
+                                                "path": "namespace"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T04:40:05Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodReadyToStartContainers"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T04:40:04Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Initialized"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T04:47:04Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "Ready"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T04:47:04Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "ContainersReady"
+                    },
+                    {
+                        "lastProbeTime": null,
+                        "lastTransitionTime": "2026-12-09T04:40:04Z",
+                        "observedGeneration": 1,
+                        "status": "True",
+                        "type": "PodScheduled"
+                    }
+                ],
+                "containerStatuses": [
+                    {
+                        "allocatedResources": {
+                            "cpu": "2",
+                            "memory": "10Gi"
+                        },
+                        "containerID": "containerd://9a42fd96aca09c4869a6b40f197f01df34c4ca93212330efd39cfaac54fd22b9",
+                        "image": "sha256:0372147e2b3daa1baa5c6aa9b90ae5de2f926e25742650f91fa24dbca9cc645a",
+                        "imageID": "docker.io/vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+                        "lastState": {},
+                        "name": "model-server",
+                        "ready": true,
+                        "resources": {
+                            "claims": [
+                                {
+                                    "name": "accelerator"
+                                }
+                            ],
+                            "limits": {
+                                "memory": "10Gi"
+                            },
+                            "requests": {
+                                "cpu": "2",
+                                "memory": "10Gi"
+                            }
+                        },
+                        "restartCount": 0,
+                        "started": true,
+                        "state": {
+                            "running": {
+                                "startedAt": "2026-12-09T04:45:20Z"
+                            }
+                        },
+                        "user": {
+                            "linux": {
+                                "gid": 0,
+                                "supplementalGroups": [
+                                    0,
+                                    39
+                                ],
+                                "uid": 0
+                            }
+                        },
+                        "volumeMounts": [
+                            {
+                                "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount",
+                                "name": "kube-api-access-8l7t4",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            },
+                            {
+                                "mountPath": "/var/run/secrets/eks.amazonaws.com/serviceaccount",
+                                "name": "aws-iam-token",
+                                "readOnly": true,
+                                "recursiveReadOnly": "Disabled"
+                            }
+                        ]
+                    }
+                ],
+                "hostIP": "10.40.17.209",
+                "hostIPs": [
+                    {
+                        "ip": "10.40.17.209"
+                    }
+                ],
+                "observedGeneration": 1,
+                "phase": "Running",
+                "podIP": "10.40.17.98",
+                "podIPs": [
+                    {
+                        "ip": "10.40.17.98"
+                    }
+                ],
+                "qosClass": "Burstable",
+                "resourceClaimStatuses": [
+                    {
+                        "name": "accelerator",
+                        "resourceClaimName": "demo-vllm-6d5c88b9f5-lkpvz-accelerator-52zn4"
+                    }
+                ],
+                "startTime": "2026-12-09T04:40:04Z"
+            }
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}

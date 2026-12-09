@@ -1,0 +1,92 @@
+Name:             demo-vllm-6d5c88b9f5-djsb8
+Namespace:        m8
+Priority:         0
+Service Account:  default
+Node:             ip-10-40-17-171.ec2.internal/10.40.17.171
+Start Time:       Wed, 09 Dec 2026 05:06:26 +0000
+Labels:           app.kubernetes.io/managed-by=llm-platform-operator
+                  llm-platform.io/backend=vLLM
+                  llm-platform.io/classification=Internal
+                  llm-platform.io/inference-service=demo-vllm
+                  pod-template-hash=6d5c88b9f5
+                  topology.kubernetes.io/region=us-east-1
+                  topology.kubernetes.io/zone=us-east-1b
+Annotations:      <none>
+Status:           Running
+IP:               10.40.17.104
+IPs:
+  IP:           10.40.17.104
+Controlled By:  ReplicaSet/demo-vllm-6d5c88b9f5
+Containers:
+  model-server:
+    Container ID:    containerd://8a48727deec384da6f433e56c954bae99bc30d83eb000c6160157ee159f58b36
+    Image:           vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+    Image ID:        docker.io/vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+    Port:            8000/TCP (http)
+    Host Port:       0/TCP (http)
+    SeccompProfile:  RuntimeDefault
+    Args:
+      Qwen/Qwen2.5-0.5B-Instruct
+      --host
+      0.0.0.0
+      --port
+      8000
+      --revision
+      7ae557604adf67be50417f59c2c2f167def9a775
+      --max-model-len
+      4096
+      --gpu-memory-utilization
+      0.80
+      --enable-prefix-caching
+    State:          Running
+      Started:      Wed, 09 Dec 2026 05:11:33 +0000
+    Ready:          True
+    Restart Count:  0
+    Limits:
+      memory:  10Gi
+    Requests:
+      cpu:      2
+      memory:   10Gi
+    Liveness:   http-get http://:http/health delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=3
+    Readiness:  http-get http://:http/health delay=0s timeout=3s period=5s successThreshold=1 failureThreshold=3
+    Startup:    http-get http://:http/health delay=0s timeout=3s period=5s successThreshold=1 failureThreshold=120
+    Environment:
+      AWS_STS_REGIONAL_ENDPOINTS:   regional
+      AWS_DEFAULT_REGION:           us-east-1
+      AWS_REGION:                   us-east-1
+      AWS_ROLE_ARN:                 arn:aws:iam::056520430975:role/llm-platform-m8-evidence-model-reader
+      AWS_WEB_IDENTITY_TOKEN_FILE:  /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+    Mounts:
+      /var/run/secrets/eks.amazonaws.com/serviceaccount from aws-iam-token (ro)
+      /var/run/secrets/kubernetes.io/serviceaccount from kube-api-access-kn7qn (ro)
+Conditions:
+  Type                        Status
+  PodReadyToStartContainers   True 
+  Initialized                 True 
+  Ready                       True 
+  ContainersReady             True 
+  PodScheduled                True 
+Volumes:
+  aws-iam-token:
+    Type:                    Projected (a volume that contains injected data from multiple sources)
+    TokenExpirationSeconds:  86400
+  kube-api-access-kn7qn:
+    Type:                    Projected (a volume that contains injected data from multiple sources)
+    TokenExpirationSeconds:  3607
+    ConfigMapName:           kube-root-ca.crt
+    Optional:                false
+    DownwardAPI:             true
+QoS Class:                   Burstable
+Node-Selectors:              <none>
+Tolerations:                 node.kubernetes.io/not-ready:NoExecute op=Exists for 300s
+                             node.kubernetes.io/unreachable:NoExecute op=Exists for 300s
+                             nvidia.com/gpu=true:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  8m17s                default-scheduler  Successfully assigned m8/demo-vllm-6d5c88b9f5-djsb8 to ip-10-40-17-171.ec2.internal
+  Normal   Pulling    8m16s                kubelet            spec.containers{model-server}: Pulling image "vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1"
+  Normal   Pulled     3m15s                kubelet            spec.containers{model-server}: Successfully pulled image "vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1" in 5m0.76s (5m0.76s including waiting). Image size: 10036574238 bytes.
+  Normal   Created    3m15s                kubelet            spec.containers{model-server}: Container created
+  Normal   Started    3m10s                kubelet            spec.containers{model-server}: Container started
+  Warning  Unhealthy  91s (x20 over 3m6s)  kubelet            spec.containers{model-server}: Startup probe failed: Get "http://10.40.17.104:8000/health": dial tcp 10.40.17.104:8000: connect: connection refused

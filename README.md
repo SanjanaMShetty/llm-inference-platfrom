@@ -2,7 +2,7 @@
 
 A Kubernetes-native LLM serving platform built in Go. An operator turns an `InferenceService` into model workloads, model-weight caching, KEDA autoscaling, device claims, and llm-d routing configuration. A separate gateway authenticates tenants, enforces shared Redis admission limits, and relays streaming responses. The project focuses on the engineering around inference: ownership, isolation, scheduling, failure handling, and reproducible evidence.
 
-**Current status:** core platform and local validation are implemented. AWS EKS provisioning and benchmark tooling are implemented; the real-GPU run is paused pending GPU quota approval. Published results below are local, synthetic-workload evidence.
+**Current status:** core platform and local validation are implemented. A real-GPU AWS EKS evidence run has completed; results and limits are summarized below and linked to the raw records. The cloud resources were destroyed and teardown was verified.
 
 ## Use cases
 
@@ -112,8 +112,23 @@ Results belong to the recorded source revision and environment, not every subseq
 | Tenant gateway · C-501 | Functional cache/quota isolation tests and separate local load-sweep reports are available | [Gateway tests](internal/gateway/server_test.go), [Redis lease tests](internal/gateway/redis_test.go), [M5 record](experiments/m5-gateway-validation/README.md). The old paired overhead experiment is invalid: its gateway arm returned only 429 responses. No overhead improvement is claimed. |
 | DRA | Local example-driver acceptance checks are recorded; no real GPU result | [M6 validation record](experiments/m6-dra/README.md). Full raw scenario logs are not committed alongside this record. |
 | KEDA and llm-d priority/fairness | Implemented with test/experiment scripts; published quantitative claims remain pending | [M4 experiment](experiments/m4-autoscaling/README.md), [M7 experiment](experiments/m7-priority-flow-control/README.md). C-401/402 and C-701/702 remain planned in the ledger. |
-| Real-GPU cloud evidence · C-801/802 | Not measured; run paused pending quota approval | [M8 evidence record](experiments/m8-cloud-gpu/README.md) and [cloud runbook](docs/M8.md). |
+| Real-GPU cloud evidence · C-801/802 | AWS EKS deployment, real vLLM serving, gateway benchmark, KEDA ramp, rollouts, and verified teardown recorded. The 2-second scale-before-TTFT target was missed, and the model rollout/high-load run had substantial request failures. | [M8 results and raw artifacts](experiments/m8-cloud-gpu/README.md). |
 
+### Real-GPU cloud run (Dec 8–9, 2026)
+
+We deployed the platform on AWS EKS and served `Qwen/Qwen2.5-0.5B-Instruct` with vLLM on NVIDIA GPUs. The run verified that the platform could deploy and serve a real model, route requests through the gateway, scale with KEDA, and complete rollouts. It also showed where latency and availability need work:
+
+| Check | What happened |
+|---|---|
+| Direct and gateway benchmark | 13,018 of 16,221 scheduled requests completed across the measured load levels. The successful requests returned exact token usage; no HTTP 429/503 responses were recorded. The highest open-loop load did not complete all scheduled requests. |
+| KEDA scale-out | KEDA increased the desired replicas from one to two. At the first observed scale-out, the queue was 15 and p95 TTFT was already 2.36 seconds, above the 2-second target. The new model replica took about 411 seconds to become Ready. This target was not met. |
+| Gateway restart under load | 119 of 120 requests succeeded. The gateway became Ready again in about 6.5 seconds. |
+| Model rollout under load | The rollout completed in about 80.5 seconds; 98 of 180 requests succeeded and 82 failed or were not dispatched. |
+| Cleanup | Terraform destroyed 47 resources, and the teardown check found no remaining tagged evidence resources. The separate Terraform state bucket was retained. |
+
+The autoscaling stress run offered 64 requests/second with 512 output tokens for 90 seconds: 2,002 of 5,760 scheduled requests succeeded. The high error rate means this run does not establish a reliable maximum-capacity figure. These are measurements from this run, not service guarantees. The benchmark environment capture did not record the vLLM image digest, and AWS billing cost was not measured.
+
+Raw records and conditions: [benchmark run](experiments/m8-cloud-gpu/raw/20261208T120236Z-rep1/), [targeted KEDA ramp](experiments/m8-cloud-gpu/raw/m8-autoscale-targeted-20261209T050559Z/), [gateway rollout](experiments/m8-cloud-gpu/raw/rollout-m8-gateway-rollout-20261209T050936Z/), and [model rollout](experiments/m8-cloud-gpu/raw/rollout-m8-model-rollout-20261209T051645Z/). The [M8 evidence record](experiments/m8-cloud-gpu/README.md) explains the results in more detail.
 ## What this does not prove
 
 - The project serves existing models; it does not train models or measure their answer quality.
@@ -169,7 +184,7 @@ Envtest exercises API validation and controller behavior; it does not run kubele
 | M5 | Multi-tenant gateway | [Gateway](internal/gateway/), [guide](docs/m5/README.md) |
 | M6 | Dynamic Resource Allocation | [DRA templates](internal/controller/dra_templates.go), [guide](docs/M6.md) |
 | M7 | llm-d priority and flow control | [Priority controller](internal/controller/priority.go), [deployment guide](deploy/m7/README.md) |
-| M8 | Cloud evidence tooling; execution pending | [Terraform](infra/terraform/), [runbook](docs/M8.md) |
+| M8 | AWS EKS real-GPU evidence run completed; results and limitations documented | [Terraform](infra/terraform/), [runbook](docs/M8.md), [evidence](experiments/m8-cloud-gpu/README.md) |
 | M9 | Portfolio documentation in progress | This README, [claims](CLAIMS.md), [experiment index](experiments/README.md); demo recording and remaining articles are not complete |
 
 Earlier milestone guides retain historical setup notes. Use the current source, test commands above, and linked experiment records when assessing the present implementation.
@@ -183,3 +198,6 @@ Earlier milestone guides retain historical setup notes. Use the current source, 
 - [ADR 0005: shared model-weight cache](docs/adr/0005-model-weight-cache.md)
 - [ADR 0008: infrastructure and application deployment boundaries](docs/adr/0008-cloud-infrastructure-boundary.md)
 
+## Reference
+
+The [lake-of-dreams/llm-inference-platform](https://github.com/lake-of-dreams/llm-inference-platform) repository was a design reference. This repository records its own implementation choices, experiments, and limitations.

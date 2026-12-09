@@ -1,0 +1,13 @@
+requests_scheduled: 120
+requests_dispatched: 120
+requests_succeeded: 119
+requests_succeeded_before_restart: 15
+requests_failed_or_not_dispatched: 1
+http_429_or_503: 0
+rollout_started_epoch: 1796793022.278
+first_successful_new_request_after_restart_epoch: 1796793022.926
+restart_to_first_success_seconds: 0.648
+deployment_ready_epoch: 1796793028.811
+rollout_to_ready_seconds: 6.533
+first_successful_new_request_after_ready_epoch: 1796793029.927
+ready_to_first_success_seconds: 1.115

@@ -8,6 +8,7 @@ cluster_admin_principal_arn = "arn:aws:iam::123456789012:role/llm-platform-m8-ad
 gpu_instance_types = ["g5.xlarge"]
 gpu_ami_type = "AL2023_x86_64_NVIDIA"
 gpu_ami_release_version = "replace-with-ssm-release-version"
+gpu_root_volume_size_gib             = 100
 gpu_capacity_type = "ON_DEMAND"
 gpu_min_size = 1
 gpu_desired_size = 1

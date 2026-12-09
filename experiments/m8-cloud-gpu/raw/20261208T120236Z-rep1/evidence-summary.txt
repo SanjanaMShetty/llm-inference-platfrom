@@ -1,0 +1,22 @@
+direct-closed-1.csv: scheduled=54 dispatched=54 success=54 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=54/54
+direct-closed-16.csv: scheduled=779 dispatched=779 success=779 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=779/779
+direct-closed-4.csv: scheduled=205 dispatched=205 success=205 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=205/205
+direct-closed-64.csv: scheduled=2417 dispatched=2417 success=2417 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=2417/2417
+direct-open-1.csv: scheduled=60 dispatched=60 success=60 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=60/60
+direct-open-16.csv: scheduled=960 dispatched=960 success=960 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=960/960
+direct-open-4.csv: scheduled=240 dispatched=240 success=240 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=240/240
+direct-open-64.csv: scheduled=3840 dispatched=2286 success=2286 failed_or_not_dispatched=1554 http_429_503=0 usage_coverage=2286/2286
+gateway-closed-1.csv: scheduled=54 dispatched=54 success=54 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=54/54
+gateway-closed-16.csv: scheduled=757 dispatched=757 success=757 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=757/757
+gateway-closed-4.csv: scheduled=202 dispatched=202 success=202 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=202/202
+gateway-closed-64.csv: scheduled=1553 dispatched=1553 success=1550 failed_or_not_dispatched=3 http_429_503=0 usage_coverage=1550/1550
+gateway-open-1.csv: scheduled=60 dispatched=60 success=60 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=60/60
+gateway-open-16.csv: scheduled=960 dispatched=960 success=960 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=960/960
+gateway-open-4.csv: scheduled=240 dispatched=240 success=240 failed_or_not_dispatched=0 http_429_503=0 usage_coverage=240/240
+gateway-open-64.csv: scheduled=3840 dispatched=2194 success=2194 failed_or_not_dispatched=1646 http_429_503=0 usage_coverage=2194/2194
+all_runs_scheduled_requests: 16221
+all_runs_dispatched_requests: 13021
+all_runs_successful_requests: 13018
+all_runs_http_429_or_503: 0
+completion_token_usage_coverage: 13018/13018
+exact_total_successful_completion_tokens: 1666304

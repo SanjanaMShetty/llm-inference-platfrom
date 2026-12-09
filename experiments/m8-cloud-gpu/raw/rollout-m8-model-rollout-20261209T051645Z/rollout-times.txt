@@ -1,0 +1,5 @@
+target: deployment/demo-vllm
+run_started_epoch: 1796793437.963529
+rollout_started_epoch: 1796793452.578451110
+deployment_ready_epoch: 1796793533.120528630
+run_finished_epoch: 1796793616.725434977

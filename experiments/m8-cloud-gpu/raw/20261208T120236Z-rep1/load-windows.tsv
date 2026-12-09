@@ -1,0 +1,17 @@
+path	mode	level	process_start_epoch	process_end_epoch	csv
+direct	closed	1	1796731368	1796731434	direct-closed-1.csv
+gateway	closed	1	1796731434	1796731500	gateway-closed-1.csv
+gateway	closed	4	1796731500	1796731566	gateway-closed-4.csv
+direct	closed	4	1796731566	1796731633	direct-closed-4.csv
+direct	closed	16	1796731633	1796731700	direct-closed-16.csv
+gateway	closed	16	1796731700	1796731767	gateway-closed-16.csv
+gateway	closed	64	1796731767	1796731835	gateway-closed-64.csv
+direct	closed	64	1796731835	1796731902	direct-closed-64.csv
+direct	open	1	1796731902	1796731968	direct-open-1.csv
+gateway	open	1	1796731968	1796732034	gateway-open-1.csv
+gateway	open	4	1796732034	1796732101	gateway-open-4.csv
+direct	open	4	1796732101	1796732167	direct-open-4.csv
+direct	open	16	1796732167	1796732234	direct-open-16.csv
+gateway	open	16	1796732234	1796732301	gateway-open-16.csv
+gateway	open	64	1796732301	1796732369	gateway-open-64.csv
+direct	open	64	1796732369	1796732436	direct-open-64.csv

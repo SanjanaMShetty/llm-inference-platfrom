@@ -71,3 +71,9 @@ router:
     mode: service
     replicas: 1
     failOpen: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi

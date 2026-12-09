@@ -1,0 +1,54 @@
+captured_at_utc: 2026-12-08T12:00:59Z
+git_commit: 06e06af
+git_dirty: yes
+region: us-east-1
+cluster_name: llm-platform-m8-evidence
+model_name: Qwen/Qwen2.5-0.5B-Instruct
+endpoint: http://127.0.0.1:8000
+vllm_image: unavailable
+model_runtime_images:
+unavailable
+gateway_runtime_images:
+unavailable
+aws_cli: aws-cli/2.43.3 Python/3.14.10 Linux/6.18.58.1-microsoft-standard-WSL2 exe/x86_64.ubuntu.26
+terraform: 1.14.3
+kubectl: v1.37.1
+helm: v4.3.0+gbec5b06
+python: Python 3.14.4
+eks:
+{
+    "status": "ACTIVE",
+    "kubernetes_version": "1.35"
+}
+system_node_group:
+{
+    "status": "ACTIVE",
+    "capacity_type": "ON_DEMAND",
+    "instance_types": [
+        "t3.large"
+    ],
+    "ami_type": "AL2023_x86_64_STANDARD",
+    "release_version": "1.35.9-20261119"
+}
+gpu_node_group:
+{
+    "status": "ACTIVE",
+    "capacity_type": "ON_DEMAND",
+    "instance_types": [
+        "g5.xlarge"
+    ],
+    "ami_type": "AL2023_x86_64_NVIDIA",
+    "release_version": "1.35.9-20261119"
+}
+gpu_node_labels:
+unavailable
+dra_device_classes:
+unavailable
+dra_resource_slices:
+unavailable
+inferenceservice_status:
+unavailable
+resource_claims:
+unavailable
+installed_helm_releases:
+unavailable

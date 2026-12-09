@@ -1,0 +1,6 @@
+M8 AWS teardown verification
+Date: 2026-12-09
+Region: us-east-1
+Terraform result: Destroy complete; 47 resources destroyed.
+Verifier result: No tagged llm-inference-platform/evidence resources remain.
+Retained by design: separately tagged Terraform state bucket.
